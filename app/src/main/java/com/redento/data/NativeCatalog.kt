@@ -14,7 +14,8 @@ internal fun webMusicVersion(day: java.time.LocalDate) =
 
 internal object NativeCatalog {
     private val http=OkHttpClient.Builder().callTimeout(6,TimeUnit.SECONDS).build()
-    private fun read(request:Request, client:OkHttpClient=http)=client.newCall(request).execute().use {
+    private fun read(request:Request, client:OkHttpClient=http)=body(client.newCall(request).execute())
+    private fun body(response: Response) = response.use {
         if (!it.isSuccessful) throw java.io.IOException("HTTP ${it.code}")
         val bytes=requireNotNull(it.body).source().readByteArrayBounded()
         bytes.toString(Charsets.UTF_8)
@@ -23,14 +24,27 @@ internal object NativeCatalog {
         check(!request(4_194_305))
         return readByteArray()
     }
-    private fun get(url:String)=read(Request.Builder().url(url).header("Accept","application/json").header("User-Agent","Re-play/2.2.6 (Android)").build())
+    private suspend fun searchText(request: Request, client: OkHttpClient = http): String =
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: java.io.IOException) =
+                    continuation.resumeWith(Result.failure(e))
+                override fun onResponse(call: Call, response: Response) =
+                    continuation.resumeWith(runCatching { body(response) })
+            })
+        }
+    private fun get(url: String) = read(getRequest(url))
+    private fun getRequest(url:String)=Request.Builder().url(url).header("Accept","application/json").header("User-Agent","Re-play/2.2.7 (Android)").build()
     private fun JSONArray?.objects()=(0 until (this?.length()?:0)).mapNotNull { this?.optJSONObject(it) }
     private fun JSONObject.str(key:String)=opt(key) as? String ?: ""
-    private fun music(method:String,payload:JSONObject):JSONObject {
+    private fun music(method:String,payload:JSONObject) = JSONObject(read(musicRequest(method, payload)))
+    private fun musicRequest(method:String,payload:JSONObject): Request {
         val client=JSONObject().put("clientName","WEB_REMIX").put("clientVersion",webMusicVersion(java.time.LocalDate.now(java.time.ZoneOffset.UTC))).put("hl","pt").put("gl","BR")
         payload.put("context",JSONObject().put("client",client))
-        return JSONObject(read(Request.Builder().url("https://music.youtube.com/youtubei/v1/$method?prettyPrint=false")
-            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()))
+        return Request.Builder().url("https://music.youtube.com/youtubei/v1/$method?prettyPrint=false")
+            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
     }
     private fun song(id:String,title:String,artist:String,seconds:Int,album:String="",art:String=""):Track? {
         if(!videoKey.matches(id)||title.isBlank()) return null
@@ -38,7 +52,7 @@ internal object NativeCatalog {
             art.takeIf { it.startsWith("https://") }?:"https://i.ytimg.com/vi/$id/hqdefault.jpg",seconds.coerceAtLeast(0))
     }
     private val bridgeHttp = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    fun songs(engine:Engine,base:String,query:String,token:String?=null):List<Track> {
+    suspend fun songs(engine:Engine,base:String,query:String,token:String?=null):List<Track> {
         if(engine.server) {
             val piped=engine==Engine.PIPED
             val path=when {
@@ -50,14 +64,14 @@ internal object NativeCatalog {
                 .newBuilder().addQueryParameter("q",query).build()
             val raw=if(engine.bridge) {
                 require(serverOrigin(base)==base && url.isHttps && token!=null && bridgeKeyFormat.matches(token))
-                read(Request.Builder().url(url).header("Authorization","Bearer $token").build(),bridgeHttp)
-            } else get(url.toString())
+                searchText(Request.Builder().url(url).header("Authorization","Bearer $token").build(),bridgeHttp)
+            } else searchText(getRequest(url.toString()))
             return (if(piped) JSONObject(raw).getJSONArray("items") else JSONArray(raw)).objects().mapNotNull {
                 song(if(piped) it.str("url").substringAfter("v=").substringBefore('&') else it.str("videoId"),
                     it.str("title"),it.str(if(piped)"uploaderName" else "author"),it.optInt(if(piped)"duration" else "lengthSeconds"))
             }.distinctBy { it.id }.take(20)
         }
-        val data=music("search",JSONObject().put("query",query).put("params","EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"))
+        val data=JSONObject(searchText(musicRequest("search",JSONObject().put("query",query).put("params","EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"))))
         val sections=data.getJSONObject("contents").getJSONObject("tabbedSearchResultsRenderer").getJSONArray("tabs")
             .getJSONObject(0).getJSONObject("tabRenderer").getJSONObject("content").getJSONObject("sectionListRenderer").getJSONArray("contents")
         return sections.objects().flatMap { it.optJSONObject("musicShelfRenderer")?.optJSONArray("contents").objects() }.mapNotNull {

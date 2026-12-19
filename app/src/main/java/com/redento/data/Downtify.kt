@@ -1,5 +1,6 @@
 package com.redento.data
 
+import androidx.core.content.edit
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -112,13 +113,17 @@ private fun JSONArray.objects() = (0 until length()).mapNotNull(::optJSONObject)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(data.getString("token").toByteArray())
         synchronized(this@Downtify) {
-            prefs.edit().putString("address", a.address).putString("id", id).putString("user", a.user)
-                .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .putString("token", Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
+            prefs.edit {
+                putString("address", a.address)
+                putString("id", id)
+                putString("user", a.user)
+                putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                putString("token", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            }
             account.value = a
         }
     }
-    @Synchronized fun disconnect() { prefs.edit().clear().apply(); account.value = null }
+    @Synchronized fun disconnect() { prefs.edit { clear() }; account.value = null }
     suspend fun library(): List<Track> = withContext(Dispatchers.IO) {
         val a = current()
         val json = JSONObject(read(serverAddress(a.address), "api/v1/library", mapOf("since" to "0"), a = a))
@@ -212,7 +217,7 @@ private fun JSONArray.objects() = (0 until length()).mapNotNull(::optJSONObject)
                 "wav", "x-wav" -> "wav"; "webm" -> "webm"; else -> "bin"
             }
             val length = body.contentLength()
-            check(length < 0 || stage.usableSpace > length) { "Armazenamento cheio." }
+            if (length >= 0) context.ensureDownloadSpace(stage, length, 8L * 1024 * 1024)
             val buffer = ByteArray(64 * 1024)
             var bytes = 0L
             File(stage, "audio.$ext").outputStream().use { out ->

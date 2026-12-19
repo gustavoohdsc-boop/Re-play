@@ -1,5 +1,9 @@
 package com.redento.ui
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withClip
 import android.graphics.*
 import android.text.TextPaint
 import android.text.TextUtils
@@ -96,15 +100,14 @@ internal class Poster(private val year: Int, private val story: Story) {
         val l = (image.width - d)/2
         val t = (image.height - d)/2
         val dst = RectF(x, y, x + side, y + side)
-        canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(dst, radius, radius, Path.Direction.CW) })
-        paint.color = Color.WHITE
-        canvas.drawBitmap(image, Rect(l,t,l+d,t+d), dst, paint)
-        canvas.restore()
+        canvas.withClip(Path().apply { addRoundRect(dst, radius, radius, Path.Direction.CW) }) {
+            paint.color = Color.WHITE
+            drawBitmap(image, Rect(l,t,l+d,t+d), dst, paint)
+        }
     }
 
     fun render(images: Map<String, Bitmap>): Bitmap {
-        val bitmap = Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(1080,1920,Bitmap.Config.ARGB_8888)
         canvas = Canvas(bitmap)
         paint.shader = LinearGradient(0f, 0f, 1080f, 1690f,
             intArrayOf(accent, accent, pink), floatArrayOf(0f,.52f,1f), Shader.TileMode.CLAMP)
@@ -132,13 +135,13 @@ internal class Poster(private val year: Int, private val story: Story) {
             val cover = images[line.art]
             when (story.style) {
                 PosterStyle.ARTIST -> {
-                    canvas.save()
-                    repeat(32) {
-                        paint.color = if (it % 2 == 0) ink else alt
-                        canvas.drawRoundRect(RectF(524f, 450f, 556f, 595f), 16f, 16f, paint)
-                        canvas.rotate(11.25f, 540f, 854f)
+                    canvas.withSave {
+                        repeat(32) {
+                            paint.color = if (it % 2 == 0) ink else alt
+                            drawRoundRect(RectF(524f, 450f, 556f, 595f), 16f, 16f, paint)
+                            rotate(11.25f, 540f, 854f)
+                        }
                     }
-                    canvas.restore()
                     record(540f, 854f, 328f)
                     if (cover != null) sleeve(cover, 250f, 564f, 580f, 290f)
                 }
@@ -154,24 +157,23 @@ internal class Poster(private val year: Int, private val story: Story) {
                     }
                 }
                 PosterStyle.ALBUM -> {
-                    canvas.save()
-                    for (i in 0..3) {
-                        paint.color = if (i % 2 == 0) ink else alt
-                        canvas.drawRoundRect(RectF(210f,524f,870f,1184f),38f,38f,paint)
-                        canvas.rotate(10f,540f,854f)
+                    canvas.withSave {
+                        for (i in 0..3) {
+                            paint.color = if (i % 2 == 0) ink else alt
+                            drawRoundRect(RectF(210f,524f,870f,1184f),38f,38f,paint)
+                            rotate(10f,540f,854f)
+                        }
                     }
-                    canvas.restore()
                     sleeve(cover,210f,524f,660f)
                 }
                 else -> {
                     record(if (cover == null) 540f else 771f, 854f, 392f)
                     if (cover != null) {
-                        canvas.save()
-                        canvas.rotate(-7f, 435f, 854f)
-                        paint.color = alt
-                        canvas.drawRoundRect(RectF(92f,535f,807f,1250f), 39f,39f,paint)
-                        sleeve(cover, 76f, 497f, 712f)
-                        canvas.restore()
+                        canvas.withRotation(-7f, 435f, 854f) {
+                            paint.color = alt
+                            drawRoundRect(RectF(92f,535f,807f,1250f), 39f,39f,paint)
+                            sleeve(cover, 76f, 497f, 712f)
+                        }
                     }
                 }
             }

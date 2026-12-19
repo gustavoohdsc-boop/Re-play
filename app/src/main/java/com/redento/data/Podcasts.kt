@@ -22,7 +22,7 @@ internal object Podcasts {
 
     private suspend fun <T> fetch(url: String, client: OkHttpClient, block: (ResponseBody) -> T): T =
         withContext(Dispatchers.IO) {
-            val call = client.newCall(Request.Builder().url(url).header("User-Agent", "Re-play/2.2.6 Android").build())
+            val call = client.newCall(Request.Builder().url(url).header("User-Agent", "Re-play/2.2.7 Android").build())
             suspendCancellableCoroutine { result ->
                 result.invokeOnCancellation { call.cancel() }
                 result.resumeWith(runCatching {

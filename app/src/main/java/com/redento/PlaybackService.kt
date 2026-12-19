@@ -1,5 +1,7 @@
 package com.redento
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -7,8 +9,12 @@ import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder
+import com.redento.domain.shuffledCycle
+import com.redento.domain.nextShuffleOpener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSessionService
 import com.redento.data.*
 import com.redento.domain.Recovery
@@ -72,22 +78,23 @@ class PlaybackService : MediaSessionService() {
             }
             if (prefs.getLong("sleepUntil", 0L) == deadline) {
                 player.pause()
-                prefs.edit().remove("sleepUntil").apply()
+                prefs.edit { remove("sleepUntil") }
             }
         }
     }
 
     private fun savePosition(player: Player) {
         if (player.currentMediaItem == null) return
-        val editor = prefs.edit().putInt("index", player.currentMediaItemIndex)
-            .putLong("position", player.currentPosition.coerceAtLeast(0))
-        val current = track
-        if (current != null && current.isEpisode) {
-            val bookmark = episodeBookmark(player.currentPosition, player.duration)
-            if (bookmark == 0L) editor.remove(current.bookmarkKey)
-            else editor.putLong(current.bookmarkKey, bookmark)
+        prefs.edit {
+            putInt("index", player.currentMediaItemIndex)
+            putLong("position", player.currentPosition.coerceAtLeast(0))
+            val current = track
+            if (current != null && current.isEpisode) {
+                val bookmark = episodeBookmark(player.currentPosition, player.duration)
+                if (bookmark == 0L) remove(current.bookmarkKey)
+                else putLong(current.bookmarkKey, bookmark)
+            }
         }
-        editor.apply()
         positionSavedAt = SystemClock.elapsedRealtime()
     }
 
@@ -104,7 +111,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val savedDeadline = prefs.getLong("sleepUntil", 0)
         if (sleepTimerExpired(savedDeadline, System.currentTimeMillis())) {
-            prefs.edit().remove("sleepUntil").apply()
+            prefs.edit { remove("sleepUntil") }
         }
         installPlayer(false)
         prefs.registerOnSharedPreferenceChangeListener(timerListener)
@@ -121,7 +128,7 @@ class PlaybackService : MediaSessionService() {
             if (file != null) { catalog.engines.source(song.id,"Arquivo local"); spec.withUri(Uri.fromFile(file)) }
             else if (spec.uri.getQueryParameter("local") == "1") throw IOException("Cópia offline indisponível.")
             else try {
-                if (song.id.startsWith("downtify:")) return@Factory spec.withUri(Uri.parse(remote.stream(song)))
+                if (song.id.startsWith("downtify:")) return@Factory spec.withUri(remote.stream(song).toUri())
                 val preparing = SystemClock.elapsedRealtime()
                 val stream = try {
                     runBlocking { catalog.stream(song,opening=true) }.also { diagnostics.record(SoundEvent.PREPARAR_STREAM, SoundResult.OK, preparing, engine = catalog.activeEngine(song)) }
@@ -129,7 +136,7 @@ class PlaybackService : MediaSessionService() {
                     diagnostics.record(SoundEvent.PREPARAR_STREAM, downloadResult(error.message.orEmpty()), preparing)
                     throw error
                 }
-                val uri=Uri.parse(stream.first)
+                val uri=stream.first.toUri()
                 val request=spec.withUri(uri).withAdditionalHeaders(stream.second)
                 val identity=listOf("id","itag","clen","lmt").mapNotNull(uri::getQueryParameter)
                 if(identity.size==4 && uri.host?.endsWith(".googlevideo.com")==true)
@@ -153,8 +160,11 @@ class PlaybackService : MediaSessionService() {
         exo.setWakeMode(C.WAKE_MODE_LOCAL)
         val launch = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (compatible) session.setPlayer(exo)
-        else session = MediaSession.Builder(this, exo).setSessionActivity(launch).build()
+        if (compatible) {
+            session.setPlayer(exo)
+            session.setMediaButtonPreferences(playbackButtons(exo))
+        } else session = MediaSession.Builder(this, exo).setSessionActivity(launch)
+            .setMediaButtonPreferences(playbackButtons(exo)).build()
         settings.compatibility.value = compatible
         engineJob?.cancel()
         engineJob = owner
@@ -166,6 +176,26 @@ class PlaybackService : MediaSessionService() {
         var radioSeed: String? = null
         var triedAgain=false
         var waitingSince: Long? = null
+        fun beginShuffleCycle() {
+            val current = exo.currentMediaItemIndex
+            val count = exo.mediaItemCount
+            if (!exo.shuffleModeEnabled || count < 2 || current !in 0 until count) return
+            val order = shuffledCycle(count, current)
+            exo.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, kotlin.random.Random.nextLong()))
+        }
+        fun varyNextOpener() {
+            val timeline = exo.currentTimeline
+            if (timeline.windowCount < 3 || exo.repeatMode != Player.REPEAT_MODE_ALL ||
+                exo.currentMediaItemIndex != timeline.getLastWindowIndex(true)) return
+            var index = timeline.getFirstWindowIndex(true)
+            val order = IntArray(timeline.windowCount) {
+                val item = index
+                index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true)
+                item
+            }
+            val next = nextShuffleOpener(order) { exo.getMediaItemAt(it).mediaId }
+            if (next !== order) exo.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(next, kotlin.random.Random.nextLong()))
+        }
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 checkpoint(true)
@@ -182,7 +212,7 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                     prefs.getLong("sleepUntil", 0L) == SLEEP_AT_END) {
-                    prefs.edit().remove("sleepUntil").apply()
+                    prefs.edit { remove("sleepUntil") }
                 }
             }
             override fun onPositionDiscontinuity(
@@ -194,12 +224,22 @@ class PlaybackService : MediaSessionService() {
                 val previous = adapter.decodeTrack(old.mediaId)?.takeIf { it.isEpisode } ?: return
                 val position = if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) 0L
                     else episodeBookmark(oldPosition.positionMs, previous.seconds * 1000L)
-                val edit = prefs.edit()
-                if (position > 0) edit.putLong(previous.bookmarkKey, position)
-                else edit.remove(previous.bookmarkKey)
-                edit.apply()
+                prefs.edit {
+                    if (position > 0) putLong(previous.bookmarkKey, position)
+                    else remove(previous.bookmarkKey)
+                }
+            }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                if (shuffleModeEnabled) beginShuffleCycle()
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (exo.shuffleModeEnabled && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED ||
+                        (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                            exo.currentMediaItemIndex == exo.currentTimeline.getFirstWindowIndex(true)))) {
+                    beginShuffleCycle()
+                } else if (exo.shuffleModeEnabled) {
+                    varyNextOpener()
+                }
                 checkpoint(true)
                 triedAgain=false
                 val wasPodcast = track?.isEpisode == true
@@ -280,13 +320,15 @@ class PlaybackService : MediaSessionService() {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                     val items = (0 until exo.mediaItemCount).map(exo::getMediaItemAt)
                     val radio = items.indices.filter { items[it].mediaMetadata.extras?.getBoolean("radio") == true }
-                    prefs.edit().putString("queue", JSONArray(items.map { it.mediaId }).toString())
-                        .putInt("index", exo.currentMediaItemIndex.coerceAtLeast(0))
-                        .putLong("position", exo.currentPosition.coerceAtLeast(0))
-                        .putString("queueRadio", JSONArray(radio).toString())
-                        .putString("queueLocal", JSONArray(items.indices.filter {
+                    prefs.edit {
+                        putString("queue", JSONArray(items.map { it.mediaId }).toString())
+                        putInt("index", exo.currentMediaItemIndex.coerceAtLeast(0))
+                        putLong("position", exo.currentPosition.coerceAtLeast(0))
+                        putString("queueRadio", JSONArray(radio).toString())
+                        putString("queueLocal", JSONArray(items.indices.filter {
                             items[it].mediaMetadata.extras?.getBoolean("localOnly") == true
-                        }).toString()).apply()
+                        }).toString())
+                    }
                 }
             }
             override fun onEvents(player: Player, events: Player.Events) {
@@ -341,14 +383,18 @@ class PlaybackService : MediaSessionService() {
                         catch (_: Exception) { radioSeed = null }
                     }
                 }
+                if (player === session.player && events.containsAny(
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                    session.setMediaButtonPreferences(playbackButtons(player))
+                }
                 if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
-                    prefs.edit().putBoolean("shuffle", player.shuffleModeEnabled).apply()
+                    prefs.edit { putBoolean("shuffle", player.shuffleModeEnabled) }
                 }
                 if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
-                    prefs.edit().putFloat(if (track?.isEpisode == true) "podcastSpeed" else "speed", player.playbackParameters.speed).apply()
+                    prefs.edit { putFloat(if (track?.isEpisode == true) "podcastSpeed" else "speed", player.playbackParameters.speed) }
                 }
                 if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) {
-                    prefs.edit().putInt("repeat", player.repeatMode).apply()
+                    prefs.edit { putInt("repeat", player.repeatMode) }
                 }
                 if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
                     events.contains(Player.EVENT_IS_PLAYING_CHANGED)) savePosition(player)
@@ -356,6 +402,30 @@ class PlaybackService : MediaSessionService() {
         })
         return exo
     }
+    private fun playbackButtons(player: Player): List<CommandButton> {
+        val shuffled = player.shuffleModeEnabled
+        val repeat = player.repeatMode
+        val icon = when (repeat) {
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+            else -> CommandButton.ICON_REPEAT_OFF
+        }
+        val label = when (repeat) {
+            Player.REPEAT_MODE_ONE -> "Repetir fila"
+            Player.REPEAT_MODE_ALL -> "Desativar repetição"
+            else -> "Repetir faixa"
+        }
+        return listOf(
+            CommandButton.Builder(if (shuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                .setPlayerCommand(Player.COMMAND_SET_SHUFFLE_MODE)
+                .setDisplayName(if (shuffled) "Desativar aleatório" else "Ativar aleatório")
+                .setSlots(CommandButton.SLOT_OVERFLOW).build(),
+            CommandButton.Builder(icon)
+                .setPlayerCommand(Player.COMMAND_SET_REPEAT_MODE, nextRepeatMode(repeat))
+                .setDisplayName(label).setSlots(CommandButton.SLOT_OVERFLOW).build()
+        )
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(timerListener)
@@ -367,4 +437,10 @@ class PlaybackService : MediaSessionService() {
         session.release()
         super.onDestroy()
     }
+}
+
+internal fun nextRepeatMode(mode: Int): Int = when (mode) {
+    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
+    Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
+    else -> Player.REPEAT_MODE_OFF
 }

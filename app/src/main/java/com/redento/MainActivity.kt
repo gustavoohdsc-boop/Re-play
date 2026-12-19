@@ -1,5 +1,6 @@
 package com.redento
 
+import androidx.core.content.edit
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,7 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,7 +25,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) shared(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33 && !getPreferences(MODE_PRIVATE).getBoolean("requestedNotifications", false)) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("requestedNotifications", true).apply()
+            getPreferences(MODE_PRIVATE).edit { putBoolean("requestedNotifications", true) }
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         enableEdgeToEdge()
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 surfaceContainerHigh = Color(0xFFF5E2EC),surfaceContainerHighest=Color(0xFFEFDAE5),
                 onSurface = Color(0xFF23151E), onSurfaceVariant = Color(0xFF58424E)
             )
-            SideEffect {
+            LaunchedEffect(dark) {
                 val bar = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)

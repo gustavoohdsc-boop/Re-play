@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -54,30 +55,26 @@ internal fun DiscoveryHero(search: () -> Unit) {
 private val sleeves = listOf(0xFFAA2857, 0xFF006373, 0xFF6B3969, 0xFF9A4516, 0xFF106354, 0xFF94274C)
 
 @Composable
-internal fun GenreGrid(rows: List<MusicCollection>, open: (MusicCollection) -> Unit) {
-    Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.chunked(2).forEachIndexed { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEachIndexed { col, mix ->
-                    val tone = Color(sleeves[(row * 2 + col) % sleeves.size])
-                    Box(Modifier.weight(1f).height(70.dp).clip(RoundedCornerShape(12.dp))
-                        .background(Brush.linearGradient(listOf(tone, androidx.compose.ui.graphics.lerp(tone,ink,.44f)))).clickable { open(mix) }) {
-                        Canvas(Modifier.matchParentSize()) {
-                            val center = Offset(size.width * .96f, size.height * .97f)
-                            val radius = size.height * .82f
-                            drawCircle(Color(0xB21B1725), radius, center)
-                            for (ring in 4..9) drawCircle(Color.White.copy(alpha = .12f),
-                                radius * ring / 10, center, style = Stroke(width = 1.dp.toPx()))
-                            drawCircle(tone, radius * .32f, center)
-                            drawCircle(Color(0xFFFAD3DE), radius * .06f, center)
-                        }
-                        Text(mix.name, Modifier.align(Alignment.CenterStart).padding(start = 14.dp,end=22.dp), maxLines=2, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = Color.White,
-                            fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                    }
+internal fun GenrePair(row: Int, pair: List<MusicCollection>, open: (MusicCollection) -> Unit) {
+    Row(Modifier.padding(horizontal = 18.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        pair.forEachIndexed { col, mix ->
+            val tone = Color(sleeves[(row * 2 + col) % sleeves.size])
+            Box(Modifier.weight(1f).height(70.dp).clip(RoundedCornerShape(12.dp))
+                .background(Brush.linearGradient(listOf(tone, androidx.compose.ui.graphics.lerp(tone,ink,.44f)))).clickable { open(mix) }) {
+                Canvas(Modifier.matchParentSize()) {
+                    val center = Offset(size.width * .96f, size.height * .97f)
+                    val radius = size.height * .82f
+                    drawCircle(Color(0xB21B1725), radius, center)
+                    for (ring in 4..9) drawCircle(Color.White.copy(alpha = .12f),
+                        radius * ring / 10, center, style = Stroke(width = 1.dp.toPx()))
+                    drawCircle(tone, radius * .32f, center)
+                    drawCircle(Color(0xFFFAD3DE), radius * .06f, center)
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                Text(mix.name, Modifier.align(Alignment.CenterStart).padding(start = 14.dp,end=22.dp), maxLines=2, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = Color.White,
+                    fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
             }
         }
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -129,7 +126,7 @@ internal fun DailyMix(mix: MusicCollection, tracks: List<com.redento.domain.Trac
             }
             Box(Modifier.size(108.dp, 86.dp)) {
                 if (voice) MotionArt(MotionStyle.VOICE, Modifier.align(Alignment.CenterEnd)
-                    .size(80.dp).background(ink, CircleShape).padding(14.dp), petal)
+                    .size(80.dp).background(ink, CircleShape).padding(14.dp), petal, continuous = false)
                 else {
                     RecordArt(Modifier.align(Alignment.CenterEnd).size(80.dp), pool)
                     tracks.firstOrNull()?.let {
@@ -143,17 +140,25 @@ internal fun DailyMix(mix: MusicCollection, tracks: List<com.redento.domain.Trac
 
 @Composable
 internal fun ExploreStyles(model: MusicModel, open: (MusicCollection) -> Unit) {
-    val picks by model.favoritesByStyle.collectAsStateWithLifecycle()
+    val picks by model.listeningPicks.collectAsStateWithLifecycle()
     if (picks.isEmpty()) return
     Section("Pelo que você ouve")
     androidx.compose.foundation.lazy.LazyRow(contentPadding=PaddingValues(horizontal=16.dp), horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        // Keep the viewport anchored to the rank, not to yesterday's leading artist.
         items(picks.size) { index ->
-            val name = picks[index]
+            val pick = picks[index]
+            val reveal = entrance(pick.id, 260)
+            val name = pick.name
             val tint = if(index%2==0) petal else pool
-            Box(Modifier.width(170.dp).height(92.dp).clip(RoundedCornerShape(18.dp))
+            val width = if (picks.size > 2) Modifier.widthIn(max = 184.dp).fillParentMaxWidth(.435f)
+                else Modifier.width(170.dp)
+            Box(width.height(92.dp).graphicsLayer {
+                alpha = reveal.value
+                translationY = (1f - reveal.value) * 10.dp.toPx()
+            }.clip(RoundedCornerShape(18.dp))
                 .background(Brush.linearGradient(listOf(tint,Color(0xFFFFDBCC))))
-                .clickable { open(MusicCollection(name,com.redento.domain.Kind.PLAYLIST,name,"")) }) {
-                RecordArt(Modifier.size(74.dp).align(Alignment.BottomEnd).offset(30.dp,16.dp),tint, false)
+                .clickable { open(pick) }) {
+                RecordArt(Modifier.size(74.dp).align(Alignment.BottomEnd).offset(30.dp,16.dp),tint)
                 Column(Modifier.align(Alignment.CenterStart).padding(start=14.dp,end=36.dp)) {
                     Eyebrow("Mix",ink)
                     Text(name,color=ink,fontWeight=FontWeight.Black,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)

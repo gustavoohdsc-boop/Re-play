@@ -1,5 +1,6 @@
 package com.redento.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.redento.domain.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,26 +37,29 @@ import java.util.concurrent.TimeUnit
         val saved = prefs.getString("key-"+mode.name,null) ?: error("Configure a chave da ponte.")
         return BridgeKey.open(origin,saved)
     }
+    internal val revision = MutableStateFlow(0)
     fun configure(mode:Engine, origin:String, token:String) {
         require(mode.server)
         val base = requireNotNull(serverOrigin(origin))
-        val edit = prefs.edit().putString(mode.name,base)
-        if (mode.bridge) edit.putString("key-"+mode.name,BridgeKey.seal(base,token))
-        check(edit.commit())
+        prefs.commitChecked {
+            putString(mode.name, base)
+            if (mode.bridge) putString("key-" + mode.name, BridgeKey.seal(base, token))
+        }
+        revision.value++
     }
     fun quality(value:Quality) {
-        prefs.edit().putString("quality",value.name).apply()
+        prefs.edit { putString("quality",value.name) }
         quality.value=value
     }
     @Synchronized fun log(action:String, engine:Engine, ms:Long, ok:Boolean) {
         val row="$action · ${engine.label} · ${if(ok) "OK" else "falha"} · ${ms} ms"
         val text=(listOf(row)+activity.value.lines().filter(String::isNotEmpty)).take(12).joinToString("\n")
-        prefs.edit().putString("history",text).apply()
+        prefs.edit { putString("history",text) }
         activity.value=text
     }
     fun choose(searching: Boolean, mode: Engine) {
         require(searching || mode.audioSupported)
-        prefs.edit().putString(if (searching) "search" else "audio",mode.name).apply()
+        prefs.edit { putString(if (searching) "search" else "audio",mode.name) }
         notice.value = ""
         if (searching) search.value = mode else audio.value = mode
     }
@@ -76,7 +80,7 @@ internal object PipeCatalog {
                     values.forEach { req.addHeader(k,it) }
                 }
                 return client.newCall(req.build()).execute().use {
-                    Response(it.code,it.message,it.headers.toMultimap(),it.body?.string().orEmpty(),it.request.url.toString())
+                    Response(it.code,it.message,it.headers.toMultimap(),it.body.string(),it.request.url.toString())
                 }
             }
         })
@@ -93,14 +97,15 @@ internal object PipeCatalog {
         }.distinctBy { it.id }.take(20)
     }
 
-    fun download(id:String,file:java.io.File,progress:(Int)->Unit, original:Boolean) {
+    fun download(context: Context, id:String,file:java.io.File,progress:(Int)->Unit, original:Boolean) {
         val url=stream(id,Quality.BEST,m4a=!original).first
         val request=okhttp3.Request.Builder().url(url).header("User-Agent",agent).build()
         client.newBuilder().callTimeout(5,TimeUnit.MINUTES).build().newCall(request).execute().use { response ->
             check(response.code==200) { "HTTP ${response.code}" }
             val body=requireNotNull(response.body)
             val total=body.contentLength()
-            check(total>0 && total<file.parentFile!!.usableSpace-8*1024*1024)
+            check(total > 0) { "Tamanho do áudio indisponível." }
+            context.ensureDownloadSpace(requireNotNull(file.parentFile), total, 8L * 1024 * 1024)
             val input=body.byteStream()
             var count=0L
             var last=-1

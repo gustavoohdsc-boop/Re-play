@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import com.redento.R
+import com.redento.data.waitingForYoutube
 import com.redento.data.trackTag
 import com.redento.data.transferState
 import com.redento.domain.*
@@ -107,11 +108,11 @@ internal fun TripSheet(model: MusicModel, listId: String, tracks: List<Track>, d
         when {
             inventory.missing.isEmpty() && tracks.isNotEmpty() -> "Playlist pronta para viajar"
             active.isEmpty() -> if (failed.isEmpty()) "Nenhuma transferência em andamento" else "Atenção · ${failed.size} com falha"
-            running > 0 -> "Baixando · $running em andamento"
             !d.connected -> "Aguardando conexão"
             d.metered && active.any { it.constraints.requiredNetworkType == NetworkType.UNMETERED } -> "Aguardando rede sem franquia"
-            cooldown > d.now && inventory.missing.any { !it.id.startsWith("downtify:") } ->
+            cooldown > d.now && active.any { it.waitingForYoutube() } ->
                 "Pausa do YouTube até " + android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(cooldown))
+            running > 0 -> "Baixando · $running em andamento"
             else -> "Na fila · aguardando o Android"
         }
     }
@@ -186,7 +187,7 @@ internal fun DiagnosticTools(model: MusicModel) {
             model.message.emit(if (result is Load.Failed) result.reason else "Diagnóstico exportado.")
         }
     }
-    ListItem(headlineContent = { Text("Diagnóstico do áudio") }, supportingContent = { Text("Tempos de início e falhas recentes") },
+    ListItem(content = { Text("Diagnóstico do áudio") }, supportingContent = { Text("Tempos de início e falhas recentes") },
         leadingContent = { Glyph(R.drawable.ic_stats, null) }, modifier = Modifier.clickable { show = true })
     if (show) {
         val rows = remember { model.diagnostics.lines().asReversed() }

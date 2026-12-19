@@ -151,14 +151,3 @@ fun statistics(
         streak, calendar, hours.toList(), previous.takeIf { first != null }, podcasts
     )
 }
-
-internal fun dailyMixSeeds(events: List<Listening>, day: Long): List<Track> {
-    val groups = events.filter { it.ms >= PLAY_MS && it.track.id.startsWith("yt:") && it.track.artist.isNotBlank() }
-        .groupBy { it.track.artist.trim().lowercase() }.entries
-        .sortedWith(compareByDescending<Map.Entry<String, List<Listening>>> { it.value.size }.thenBy { it.key })
-        .take(6)
-    val random = kotlin.random.Random(day)
-    return groups.shuffled(random).take(3).map { (_, events) ->
-        events.map { it.track }.distinctBy { it.id }.sortedBy { it.id }.random(random)
-    }
-}

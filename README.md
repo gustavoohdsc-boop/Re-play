@@ -3,18 +3,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-arm64-v8a.apk"><img alt="Baixar para Android ARM64" src="https://img.shields.io/badge/Baixar_APK-ARM64-ff9bbb?style=for-the-badge&amp;labelColor=11232f"></a>
+  <a href="https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-arm64-v8a.apk"><img alt="Baixar para Android ARM64" src="https://img.shields.io/badge/Baixar_APK-ARM64-ff9bbb?style=for-the-badge&amp;labelColor=11232f"></a>
   <a href="#downloads"><img alt="Todas as versões para Android 8 ou superior" src="https://img.shields.io/badge/Android-8.0%2B-72e9ec?style=for-the-badge&amp;labelColor=11232f"></a>
   <a href="LICENSE"><img alt="Licença GPLv3" src="https://img.shields.io/badge/Licen%C3%A7a-GPLv3-ffdae6?style=for-the-badge&amp;labelColor=11232f"></a>
 </p>
 
 <p align="center">
-  <a href="#galeria">Galeria</a> · <a href="#downloads">Downloads</a> · <a href="#atualizar">Atualizar</a> · <a href="docs/COMPILAR.md">Compilar</a> · <a href="https://github.com/gustavoohdsc-boop/Re-play/issues">Relatar problema</a>
+  <a href="#galeria">Galeria</a> · <a href="#downloads">Downloads</a> · <a href="#atualizar">Atualizar</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="docs/COMPILAR.md">Compilar</a> · <a href="https://github.com/gustavoohdsc-boop/Re-play/issues">Relatar problema</a>
 </p>
 
 # Re-play
 
 **Re-play** é um player de música e podcasts para Android. Monte uma fila para a viagem, acompanhe a letra de uma música ou retome um episódio de onde parou. Os mixes, o resumo e a retrospectiva distinguem música de podcast.
+
+### Novidades da versão 2.2.7
+
+Os mixes agora acompanham os artistas que você ouve, mesmo quando as músicas não têm gênero identificado. Você também pode controlar o aleatório e a repetição pela notificação. Ao escolher uma faixa no meio da playlist, as anteriores continuam na fila.
+
+[Ver todas as novidades e correções no changelog](CHANGELOG.md)
 
 <a id="galeria"></a>
 ## Por dentro do app
@@ -50,17 +56,17 @@
 <a id="downloads"></a>
 ## Downloads
 
-**Versão 2.2.6** · Android 8.0 ou mais recente. Escolha apenas um APK.
+**Versão 2.2.7** · Android 8.0 ou mais recente. Escolha apenas um APK.
 
 | Seu aparelho | Instalador |
 |---|---|
-| **POCO X7 Pro** e a maioria dos celulares recentes | [ARM64 · arm64-v8a](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-arm64-v8a.apk) |
-| Celulares ARM de 32 bits | [ARM · armeabi-v7a](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-armeabi-v7a.apk) |
-| Emuladores e aparelhos Intel de 64 bits | [x86_64](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-x86_64.apk) |
-| Emuladores e aparelhos Intel de 32 bits | [x86](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-x86.apk) |
-| Não sabe qual escolher? | [Universal · inclui as quatro arquiteturas](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-universal.apk) |
+| **POCO X7 Pro** e a maioria dos celulares recentes | [ARM64 · arm64-v8a](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-arm64-v8a.apk) |
+| Celulares ARM de 32 bits | [ARM · armeabi-v7a](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-armeabi-v7a.apk) |
+| Emuladores e aparelhos Intel de 64 bits | [x86_64](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-x86_64.apk) |
+| Emuladores e aparelhos Intel de 32 bits | [x86](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-x86.apk) |
+| Não sabe qual escolher? | [Universal · inclui as quatro arquiteturas](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-universal.apk) |
 
-Baixe o arquivo no aparelho, abra-o e confirme a instalação no Android. Os [códigos de verificação SHA-256](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/SHA256SUMS.txt) acompanham os instaladores.
+Baixe o arquivo no aparelho, abra-o e confirme a instalação no Android. Os [códigos de verificação SHA-256](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/SHA256SUMS.txt) acompanham os instaladores.
 
 <a id="atualizar"></a>
 ## Atualizações

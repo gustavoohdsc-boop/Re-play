@@ -32,10 +32,13 @@ internal data class LyricResult(
 
 @Singleton class Lrclib @Inject constructor(moshi: Moshi) : LyricsSource {
     private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+    // The exact endpoint can block while external providers are queried.
+    // Leave time for the synchronized search fallback.
+    private val exactClient = client.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
     private val single = moshi.adapter(LyricResult::class.java)
     private val results = moshi.adapter<List<LyricResult>>(Types.newParameterizedType(List::class.java, LyricResult::class.java))
 
-    private fun request(url: HttpUrl): String? = client.newCall(Request.Builder().url(url)
+    private fun request(url: HttpUrl): String? = (if (url.encodedPath == "/api/get") exactClient else client).newCall(Request.Builder().url(url)
         .header("User-Agent", "Re-play (Android)").build()).execute().use { response ->
         if (response.code == 404) return@use null
         if (!response.isSuccessful) throw java.io.IOException("LRCLIB indisponível (HTTP ${response.code}).")
@@ -57,7 +60,10 @@ internal data class LyricResult(
         val primary = credit.split(Regex("""(?i);|\s+(?:feat\.?|ft\.?|&|x|×)\s+"""),limit=2).first().trim()
         var plain:Lyrics?=null
         var failed: Exception? = null
-        fun <T> read(block: () -> T?): T? = try { block() }
+        fun <T> read(block: () -> T?): T? = try {
+            if (Thread.currentThread().isInterrupted) throw kotlinx.coroutines.CancellationException()
+            block()
+        }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: java.io.IOException) { failed=e; null }
             catch (e: com.squareup.moshi.JsonDataException) { failed=e; null }

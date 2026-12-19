@@ -2,16 +2,37 @@ package com.redento.domain
 
 private val ytId = Regex("[A-Za-z0-9_-]{11}")
 private val scaledArt = Regex("""(=)(?:w\d+-h\d+|s\d+)(?=-|$|\?)""")
-internal fun artworkOptions(song: Track): List<String> {
+private val appleArt = Regex("""/\d+x\d+bb(?=\.)""")
+internal fun sharperArt(url: String, edge: Int): String {
+    if (!url.startsWith("https://")) return url
+    val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return url
+    val path = url.substringBefore('?')
+    val tail = url.substring(path.length)
+    val requested = edge.coerceIn(192, 1600)
+    return when {
+        host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com") -> {
+            val scale = scaledArt.find(path) ?: return url
+            val size = scale.value.drop(2).takeWhile(Char::isDigit).toIntOrNull() ?: return url
+            if (size >= requested) url else scaledArt.replaceFirst(path, "=w${requested}-h$requested") + tail
+        }
+        host.endsWith(".mzstatic.com") -> appleArt.replace(path) {
+            val size = it.value.drop(1).substringBefore('x').toIntOrNull() ?: 0
+            if (size >= requested) it.value else "/${requested}x${requested}bb"
+        } + tail
+        host.endsWith(".sndcdn.com") && requested >= 300 -> path.replace("-large.", "-t500x500.") + tail
+        else -> url
+    }
+}
+
+internal fun artworkOptions(song: Track, edge: Int = 1200): List<String> {
     val original = song.art.trim()
     val host = runCatching { java.net.URI(original).host }.getOrNull().orEmpty()
     val video = song.id.removePrefix("yt:")
     val yt = song.id.startsWith("yt:") && ytId.matches(video)
-    val square = host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com")
     return buildList {
-        if (square) add(scaledArt.replaceFirst(original, "=w1200-h1200"))
+        if (original.isNotBlank()) sharperArt(original, edge).takeIf { it != original }?.let { add(it) }
         if (yt && (original.isBlank() || host.endsWith(".ytimg.com") || host == "img.youtube.com")) {
-            add("https://i.ytimg.com/vi/$video/maxresdefault.jpg")
+            if (edge > 480) add("https://i.ytimg.com/vi/$video/maxresdefault.jpg")
             add("https://i.ytimg.com/vi/$video/hqdefault.jpg")
         }
         if (original.isNotBlank()) add(original)

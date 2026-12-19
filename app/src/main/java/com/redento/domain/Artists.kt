@@ -15,3 +15,6 @@ fun artistSuggestions(rows:List<MusicCollection>, excluded:List<String>):List<Mu
     val seen = excluded.mapTo(hashSetOf()) { artistName(it).lowercase() }
     return rows.map { it.copy(name=artistName(it.name)) }.filter { it.name.isNotBlank() && seen.add(it.name.lowercase()) }.take(12)
 }
+
+internal fun artistFromId(id: String) =
+    String(java.util.Base64.getUrlDecoder().decode(id.removePrefix("artist-")), Charsets.UTF_8)

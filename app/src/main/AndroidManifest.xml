@@ -9,7 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application android:name=".RedentoApp" android:label="Re-play" android:icon="@drawable/redento_icon"
-        android:networkSecurityConfig="@xml/network_security" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        android:networkSecurityConfig="@xml/network_security" android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -105,11 +105,12 @@ import kotlinx.coroutines.sync.withLock
             }
         } catch (e: Exception) {
             runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                .exceptionOrNull()?.let(e::addSuppressed)
             throw e
         }
     }
 
-    fun freeBytes() = context.filesDir.usableSpace
+    fun freeBytes() = context.filesDir.freeForApp()
     val jobs = queue.jobs
     val pauseUntil = queue.pauseUntil
     private val requests = File(context.filesDir, "audio-requests")
@@ -177,7 +178,7 @@ import kotlinx.coroutines.sync.withLock
         }
         root.mkdirs()
         stageCleanup.runIfDue(root, android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        check(root.usableSpace > 16L * 1024 * 1024) { "Armazenamento cheio." }
+        context.ensureDownloadSpace(root, 16L * 1024 * 1024)
         var savedTrack = track
         val stage = java.nio.file.Files.createTempDirectory(root.toPath(), "." + key(track)).toFile()
         try {
@@ -209,7 +210,7 @@ import kotlinx.coroutines.sync.withLock
                     val start=android.os.SystemClock.elapsedRealtime()
                     var success=false
                     try {
-                        kotlinx.coroutines.runInterruptible { PipeCatalog.download(id,File(stage,"audio.m4a"),progress,original) }
+                        kotlinx.coroutines.runInterruptible { PipeCatalog.download(context,id,File(stage,"audio.m4a"),progress,original) }
                         success=true
                     } catch(link:LinkageError){ throw e }
                     finally { catalog.engines.log("Download",Engine.PIPE,android.os.SystemClock.elapsedRealtime()-start,success) }
@@ -258,7 +259,13 @@ import kotlinx.coroutines.sync.withLock
             Lyrics(text,parseLyrics(text))
         }
     }
-    suspend fun lyrics(track: Track, localOnly: Boolean = false, refresh:Boolean=false) = withContext(Dispatchers.IO) {
+    private val lyricLocks = KeyedLocks()
+    suspend fun lyrics(track: Track, localOnly: Boolean = false, refresh:Boolean=false): Lyrics? {
+        if (localOnly) return readLyrics(track, true, refresh)
+        return lyricLocks.withKey(track.id) { readLyrics(track, false, refresh) }
+    }
+
+    private suspend fun readLyrics(track: Track, localOnly: Boolean, refresh: Boolean) = withContext(Dispatchers.IO) {
         val manual = lyricFile(track)
         if(!refresh) choice(track).takeIf(File::isFile)?.readText()?.takeIf(String::isNotBlank)?.let { return@withContext Lyrics(it,parseLyrics(it)) }
         manual.takeIf(File::isFile)?.readText()?.takeIf(String::isNotBlank)?.let { return@withContext Lyrics(it, parseLyrics(it)) }

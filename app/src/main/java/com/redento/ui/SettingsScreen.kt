@@ -1,5 +1,8 @@
 package com.redento.ui
 
+import androidx.core.net.toUri
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.selection.toggleable
 
 import okio.source
@@ -10,7 +13,6 @@ import com.redento.data.Quality
 import com.redento.data.serverOrigin
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -86,7 +88,7 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
         }
         item {
             val reduced = LocalReduceMotion.current
-            ListItem(headlineContent = { Text("Reduzir movimento") },
+            ListItem(content = { Text("Reduzir movimento") },
                 supportingContent = { Text("Pausa discos e ondas e simplifica a troca de abas.") },
                 trailingContent = { Switch(reduced, onCheckedChange = null) },
                 modifier = Modifier.toggleable(reduced, role = androidx.compose.ui.semantics.Role.Switch) {
@@ -100,7 +102,7 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
         item { SoundSettings(model) }
         item {
             val skip by model.skipSilence.collectAsStateWithLifecycle()
-            ListItem(headlineContent = { Text("Pular silêncios") }, trailingContent = {
+            ListItem(content = { Text("Pular silêncios") }, trailingContent = {
                 Switch(skip, model::setSkipSilence)
             })
         }
@@ -108,7 +110,7 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
             val playback by model.player.collectAsStateWithLifecycle()
             var show by remember { mutableStateOf(false) }
             Box {
-                ListItem(headlineContent = { Text("Velocidade") }, trailingContent = { Text("${playback.speed}×") },
+                ListItem(content = { Text("Velocidade") }, trailingContent = { Text("${playback.speed}×") },
                     modifier = Modifier.clickable { show = true })
                 DropdownMenu(show, { show = false }) {
                     listOf(.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
@@ -121,22 +123,22 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
         item { Section("Downloads") }
         item {
             val unmetered by model.unmetered.collectAsStateWithLifecycle()
-            ListItem(headlineContent = { Text("Somente em rede sem franquia") },
+            ListItem(content = { Text("Somente em rede sem franquia") },
                 supportingContent = { Text("Novos downloads aguardam Wi-Fi ou outra rede sem medição.") },
                 trailingContent = { Switch(unmetered, { model.setUnmetered(it) }) })
         }
         item {
             val original by model.originalAudio.collectAsStateWithLifecycle()
-            ListItem(headlineContent = { Text("Áudio original em faixas avulsas") },
+            ListItem(content = { Text("Áudio original em faixas avulsas") },
                 supportingContent = { Text(if (original) "Mantém o formato de áudio oferecido pela fonte." else "Faixas avulsas em M4A. Playlists usam o melhor áudio disponível.") },
                 trailingContent = { Switch(original, { model.setOriginalAudio(it) }) })
         }
-        item { ListItem(headlineContent = { Text("Servidor Downtify") }, supportingContent = { Text("Biblioteca, importação de links e fila do servidor") },
+        item { ListItem(content = { Text("Servidor Downtify") }, supportingContent = { Text("Biblioteca, importação de links e fila do servidor") },
             modifier = Modifier.clickable(onClick = server)) }
         item { Section("Dados locais") }
         item { DiagnosticTools(model) }
         item {
-            ListItem(headlineContent = { Text("Limpar cache de capas, buscas e áudio") },
+            ListItem(content = { Text("Limpar cache de capas, buscas e áudio") },
                 modifier = Modifier.clickable {
                     model.clearCache {
                         val images = SingletonImageLoader.get(context)
@@ -146,18 +148,18 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
                 })
         }
         item {
-            ListItem(headlineContent = { Text("Exportar dados em JSON") },
+            ListItem(content = { Text("Exportar dados em JSON") },
                 supportingContent = { Text("Inclui histórico e posições dos podcasts. Os áudios baixados ficam no aparelho.") },
                 modifier = Modifier.clickable(enabled = !busy) { export.launch("re-play-backup.json") })
         }
         item {
-            ListItem(headlineContent = { Text("Importar dados de JSON") },
+            ListItem(content = { Text("Importar dados de JSON") },
                 supportingContent = { Text("Mescla o backup com seus dados locais.") },
                 modifier = Modifier.clickable(enabled = !busy) { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
         }
         if (busy) item { LoadContent(Load.Busy) {} }
         item { AppUpdates() }
-        item { ListItem(headlineContent = { Text("Sobre") }, modifier = Modifier.clickable(onClick = about)) }
+        item { ListItem(content = { Text("Sobre") }, modifier = Modifier.clickable(onClick = about)) }
     }
 }
 
@@ -180,14 +182,14 @@ internal fun AboutScreen(back: () -> Unit) {
     )
     LazyColumn {
         item { PageHeader("Sobre o Re-play", back) }
-        item { ListItem(headlineContent = { Text("Desenvolvimento") }, supportingContent = { Text("Projeto de gustavoohdsc-boop, com assistência de IA na programação, no design e nos testes. Distribuído sob a GPLv3.") }) }
+        item { ListItem(content = { Text("Desenvolvimento") }, supportingContent = { Text("Projeto de gustavoohdsc-boop, com assistência de IA na programação, no design e nos testes. Distribuído sob a GPLv3.") }) }
         item { AppUpdates() }
         item { Section("Fontes e créditos") }
         sources.forEach { (name, summary, url) ->
             item {
-                ListItem(headlineContent = { Text(name) }, supportingContent = { Text(summary) },
+                ListItem(content = { Text(name) }, supportingContent = { Text(summary) },
                     modifier = Modifier.clickable {
-                        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        try { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                         catch (_: ActivityNotFoundException) {
                             android.widget.Toast.makeText(context, url, android.widget.Toast.LENGTH_LONG).show()
                         }
@@ -204,7 +206,7 @@ private fun EngineSettings(model: MusicModel) {
     val audio by engines.audio.collectAsStateWithLifecycle()
     val notice by engines.notice.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
-    ListItem(headlineContent={Text("Fontes de música")},
+    ListItem(content ={Text("Fontes de música")},
         supportingContent={Text("Busca · ${search.label}   /   Áudio · ${audio.label}")},
         trailingContent={Glyph(com.redento.R.drawable.ic_next,null)},
         modifier=Modifier.clickable { expanded=true })
@@ -247,7 +249,8 @@ private fun EngineSettings(model: MusicModel) {
     },confirmButton={ TextButton({expanded=false}) { Text("Concluir") } })
     configure?.let { mode ->
         var url by remember(mode){ mutableStateOf(engines.server(mode)) }
-        var token by remember(mode) { mutableStateOf("") }
+        val tokenField = remember(mode) { TextFieldState() }
+        val token = tokenField.text.toString().trim()
         var saving by remember(mode) { mutableStateOf(false) }
         var failed by remember(mode) { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
@@ -257,8 +260,8 @@ private fun EngineSettings(model: MusicModel) {
                 OutlinedTextField(url,{url=it},enabled=!saving,singleLine=true,label={Text("https://servidor")})
                 if (mode.bridge) {
                     Text("Informe a chave da ponte configurada no servidor. Use 32 a 128 letras, números, hífens ou sublinhados.")
-                    OutlinedTextField(token,{token=it.trim()},enabled=!saving,singleLine=true,label={Text("Chave da ponte")},
-                        visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    OutlinedSecureTextField(tokenField, enabled=!saving, label={Text("Chave da ponte")},
+                        textObfuscationMode=TextObfuscationMode.Hidden)
                 }
                 if (failed) Text("Não foi possível salvar a configuração.",color=MaterialTheme.colorScheme.error)
             }

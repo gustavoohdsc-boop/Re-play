@@ -72,7 +72,7 @@ private fun DownloadChoice(checked: Boolean, change: (Boolean) -> Unit) {
 @Composable
 internal fun googleSync(model: MusicModel, list: com.redento.domain.MusicCollection): () -> Unit {
     val activity = LocalActivity.current ?: return {}
-    val auth = remember(activity) { Identity.getAuthorizationClient(activity) }
+    val auth by remember(activity) { lazy { Identity.getAuthorizationClient(activity) } }
     fun report() { model.message.tryEmit("Autorize o acesso à conta que contém esta playlist.") }
     fun accept(token: String?) {
         if (token.isNullOrBlank()) report() else model.syncGoogle(token, list)
@@ -97,7 +97,7 @@ internal fun googleSync(model: MusicModel, list: com.redento.domain.MusicCollect
 @Composable
 internal fun PlaylistActions(model: MusicModel) {
     val activity = LocalActivity.current ?: return
-    val auth = remember(activity) { Identity.getAuthorizationClient(activity) }
+    val auth by remember(activity) { lazy { Identity.getAuthorizationClient(activity) } }
     val importing by model.importing.collectAsStateWithLifecycle()
     val lists by model.googleLists.collectAsStateWithLifecycle()
     fun accept(token: String?) {

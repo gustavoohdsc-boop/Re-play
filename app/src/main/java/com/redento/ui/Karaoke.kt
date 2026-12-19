@@ -1,5 +1,6 @@
 package com.redento.ui
 
+import androidx.core.graphics.createBitmap
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,7 +37,7 @@ internal class VerseClock {
 
 private class VerseImage(val layout: TextLayoutResult, palette: VersePalette, density: Float) {
     private val inset = ceil(6f*density).toInt()
-    private val bitmap = Bitmap.createBitmap(layout.size.width+2*inset,layout.size.height+2*inset,Bitmap.Config.ARGB_8888)
+    private val bitmap = createBitmap(layout.size.width+2*inset,layout.size.height+2*inset,Bitmap.Config.ARGB_8888)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val wave = VerseWave(bitmap.width,bitmap.height,layout.lineCount,density,
         palette.sung.last().toArgb(),palette.sung.first().toArgb(),palette.waiting.toArgb())

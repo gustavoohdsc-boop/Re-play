@@ -33,7 +33,7 @@ internal suspend fun <T> attempt(call: suspend () -> T): Load<T> = try {
 
 data class SearchInput(val text: String = "", val kind: Kind = Kind.TRACK, val offline: Boolean = false)
 data class PlayerState(
-    val track: Track? = null, val nextTrack: Track? = null, val queue: List<Track> = emptyList(), val lyrics: Load<Lyrics?> = Load.Busy,
+    val track: Track? = null, val nextTrack: Track? = null, val queue: List<Track> = emptyList(), val earlier: List<Track> = emptyList(), val lyrics: Load<Lyrics?> = Load.Busy,
     val duration: Float = 0f, val playing: Boolean = false, val buffering: Boolean = false, val canPause: Boolean = false,
     val repeatMode: Int = 0, val shuffle: Boolean = false, val speed: Float = 1f
 )
@@ -57,8 +57,13 @@ class MusicModel @Inject constructor(
         unfinishedEpisodes(events, positions)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(1500), emptyList())
     internal val recentPlays = library.recent.state(emptyList())
-    internal val dailySeeds = plays.mapLatest { rows ->
-        withContext(Dispatchers.Default) { dailyMixSeeds(rows, java.time.LocalDate.now().toEpochDay()) }
+    private val tasteHistory = library.recommendationHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    internal val personalLists = combine(tasteHistory, likes) { rows, liked ->
+        personalMusic(rows, liked, System.currentTimeMillis())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    internal val dailySeeds = combine(tasteHistory, likes) { rows, liked ->
+        withContext(Dispatchers.Default) { dailyMixSeeds(rows, java.time.LocalDate.now().toEpochDay(), liked) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val historySize = library.uniqueTracks.stateIn(viewModelScope,SharingStarted.WhileSubscribed(1500),0)
     internal fun groupedHistory(dates:HistoryDates,limit:Int) = library.grouped(dates,limit)
@@ -79,27 +84,35 @@ class MusicModel @Inject constructor(
     val engines = catalog.engines
     val searchInput = MutableStateFlow(SearchInput())
     private val retry = MutableStateFlow(0)
-    val search = combine(searchInput, retry, engines.search) { input, tick, _ -> input to tick }
-        .transformLatest { (input, _) ->
-            val query = input.text.trim()
-            if (input.offline || query.isBlank()) { emit(Load.Ready(Results())); return@transformLatest }
-            emit(Load.Busy)
-            delay(350)
-            if (input.kind != Kind.ARTIST) {
-                emit(attempt { catalog.search(query, input.kind) })
-            } else {
-                val local = artistSuggestions((recentPlays.value.map { it.track } + likes.value + downloads.value)
-                    .mapNotNull { it.artistCard() }.filter { it.name.contains(query,true) },emptyList())
-                if (local.isNotEmpty()) emit(Load.Ready(Results(collections=local)))
-                val result = attempt { catalog.search(query,Kind.ARTIST) }
+    private val searches = SearchMemory(SystemClock::elapsedRealtime)
+    val search = combine(searchInput, retry, engines.search, engines.revision) { input, tick, engine, revision ->
+        val key = if (input.offline) null else SearchKey(input.text.trim(), input.kind, engine, revision)
+        key to tick
+    }.distinctUntilChanged().transformLatest { (key, _) ->
+            if (key == null || key.query.isBlank()) { emit(Load.Ready(Results())); return@transformLatest }
+            val local = if (key.kind == Kind.ARTIST) withContext(Dispatchers.Default) {
+                artistSuggestions((recentPlays.value.map { it.track } + likes.value + downloads.value)
+                    .mapNotNull { it.artistCard() }.filter { it.name.contains(key.query,true) },emptyList())
+            } else emptyList()
+            val cached = searches[key]
+            val result = if (cached != null) Load.Ready(cached) else {
+                if (local.isEmpty()) emit(Load.Busy) else emit(Load.Ready(Results(collections=local)))
+                delay(if (key.query.length < 3) 350L else 190L)
+                attempt { catalog.search(key.query, key.kind) }.also {
+                    currentCoroutineContext().ensureActive()
+                    if (it is Load.Ready) searches[key] = it.value
+                }
+            }
+            if (local.isEmpty()) emit(result) else {
                 val remote = (result as? Load.Ready)?.value?.collections.orEmpty()
-                val merged = artistSuggestions(remote + local,emptyList())
-                emit(if (merged.isEmpty()) result else Load.Ready(Results(collections=merged)))
+                emit(Load.Ready(Results(collections=artistSuggestions(remote + local,emptyList()))))
             }
         }.state<Load<Results>>(Load.Ready(Results()))
 
     val releases = MutableStateFlow<Load<List<MusicCollection>>>(Load.Busy)
-    val favoritesByStyle = plays.map { favoriteStyles(it, System.currentTimeMillis()) }
+    internal val listeningPicks = combine(tasteHistory, likes) { history, liked ->
+        listeningMixes(history, liked, System.currentTimeMillis())
+    }
         .distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(1500),emptyList())
     val mixes = MutableStateFlow<Load<List<MusicCollection>>>(Load.Busy)
     val recommendations = MutableStateFlow<Load<List<MusicCollection>>>(Load.Ready(emptyList()))
@@ -110,9 +123,19 @@ class MusicModel @Inject constructor(
     val downloadedIds = audio.offlineIndex
     fun removeDownload(track: Track) = action { audio.remove(track) }
     fun jobTag(track: Track) = audio.jobTag(track)
-    val downloadPauseUntil = audio.pauseUntil
-    val activeTransfers = downloadJobs.map { jobs -> jobs.filterNot { it.state.isFinished }
-        .mapNotNull { job -> job.trackTag()?.let { it to job.id } }.toMap() }.state(emptyMap())
+    internal val transfers = downloadJobs.map(::downloadSections).flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DownloadSections())
+    val downloadPauseUntil = audio.pauseUntil.transformLatest { deadline ->
+        val remaining = deadline - System.currentTimeMillis()
+        if (remaining > 0) {
+            emit(deadline)
+            delay(remaining)
+        }
+        emit(0L)
+    }.state(0L)
+    internal val activeTransfers = combine(downloadJobs, downloadPauseUntil) { jobs, deadline ->
+        activeTransfersByTag(jobs, deadline > System.currentTimeMillis())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).state(emptyMap())
     fun cancelDownload(id: UUID) = action { audio.cancel(id) }
     fun retryDownload(info: androidx.work.WorkInfo) = retryFailed(listOf(info))
     fun retryFailed(rows: List<androidx.work.WorkInfo>) = action {
@@ -120,15 +143,20 @@ class MusicModel @Inject constructor(
         message.emit(if (count > 0) "$count faixa(s) reenviadas à fila." else "Nenhuma faixa nova para reenviar. Confira as baixadas e a fila.")
     }
     fun download(track: Track) = action {
-        audio.enqueue(track)
-        message.tryEmit("Download na Biblioteca → Baixadas.")
+        val added = audio.enqueue(track)
+        message.tryEmit(when {
+            added > 0 -> "Download na Biblioteca → Baixadas."
+            audio.indexed(track) -> "Faixa já disponível no aparelho."
+            else -> "Download já está na fila."
+        })
     }
     fun exportPlaylist(tracks: List<Track>, uri: android.net.Uri) = action {
         audio.exportPlaylist(tracks, uri)
         message.emit("Playlist e arquivos de áudio exportados.")
     }
-    fun exportAudio(track: Track, uri: android.net.Uri) = action {
-        audio.export(track, uri)
+    internal fun exportSelection(track: Track) = library.encode(track)
+    internal fun exportAudio(selection: String, uri: android.net.Uri) = action {
+        audio.export(library.decode(selection), uri)
         message.tryEmit("Áudio salvo na pasta escolhida.")
     }
     fun updateExtractor() = action {
@@ -192,6 +220,16 @@ class MusicModel @Inject constructor(
     }
 
     suspend fun details(kind: Kind, id: String, source: String): Details {
+        if (source == "personal") return withContext(Dispatchers.Default) {
+            val selection = personalMusic(library.plays.first(), library.likes.first(), System.currentTimeMillis())
+                .firstOrNull { it.collection.id == id } ?: error("Essa seleção mudou. Confira seus mixes no Início.")
+            if (online()) selection else {
+                val ids = downloads.value.mapTo(hashSetOf()) { it.id }
+                val tracks = selection.tracks.filter { it.id in ids }
+                check(tracks.isNotEmpty()) { "Conecte-se para ouvir esta seleção." }
+                selection.copy(tracks = tracks)
+            }
+        }
         if (isPodcastMix(source, id)) {
             val connected = online()
             return podcastMix(library.plays.first(), likes.value, downloads.value,
@@ -208,7 +246,10 @@ class MusicModel @Inject constructor(
                 Details(MusicCollection(id, Kind.PLAYLIST, MUSIC_MIX_TITLE, songs.first().art), songs)
             } else onlineMusic(id)
         }
-        "mix" -> catalog.mix(id)
+        "mix" -> if (id.startsWith("artist-")) artistMix(id) else {
+            val mix = catalog.mix(id)
+            mix.copy(tracks = mix.tracks.filterNot { it.isEpisode }.distinctBy { it.id })
+        }
         "local" -> {
             val list = requireNotNull(library.playlist(id)) { "Playlist removida." }
             Details(MusicCollection(id, Kind.PLAYLIST, list.title, ""), emptyList())
@@ -216,9 +257,33 @@ class MusicModel @Inject constructor(
         else -> artistOrCatalog(kind, id)
     }
 
+    private suspend fun artistMix(id: String): Details = withContext(Dispatchers.Default) {
+        // Saved mixes stay playable after the artist leaves the home ranking.
+        val name = artistFromId(id)
+        val local = if (!online()) {
+            audio.offlineTracks.first().filter { !it.isEpisode && artistName(it.artist).equals(name, true) }
+        } else null
+        val seeds = local ?: artistSeeds(name, library.recommendationHistory.first(), library.likes.first())
+        val card = MusicCollection(id, Kind.PLAYLIST, name, seeds.firstOrNull()?.art.orEmpty(), "Mix de artista")
+        if (local != null) {
+            check(local.isNotEmpty()) { "Conecte-se para ouvir este mix." }
+            return@withContext Details(card, local)
+        }
+        val seed = seeds.firstOrNull { it.id.startsWith("yt:") }
+        val related = seed?.let {
+            (attempt { catalog.radio(it) } as? Load.Ready)?.value
+        }.orEmpty().filterNot { it.isEpisode }
+        val suggestions = related.ifEmpty {
+            (attempt { catalog.mix(name) } as? Load.Ready)?.value?.tracks.orEmpty()
+        }
+        val tracks = mixTracks(seeds, suggestions)
+        check(tracks.isNotEmpty()) { "Não foi possível montar o mix agora. Tente novamente." }
+        Details(card, tracks)
+    }
+
     private suspend fun onlineMusic(id: String): Details {
         val seeds = withContext(Dispatchers.Default) {
-            dailyMixSeeds(library.plays.first(), java.time.LocalDate.now().toEpochDay())
+            dailyMixSeeds(library.plays.first(), java.time.LocalDate.now().toEpochDay(), library.likes.first())
         }
         val discovery = coroutineScope {
             seeds.map { seed ->
@@ -241,7 +306,7 @@ class MusicModel @Inject constructor(
 
     private suspend fun artistOrCatalog(kind: Kind, id: String): Details {
         return if (kind == Kind.ARTIST && id.startsWith("artist-")) {
-            val name = String(java.util.Base64.getUrlDecoder().decode(id.removePrefix("artist-")),Charsets.UTF_8)
+            val name = artistFromId(id)
             val local = withContext(Dispatchers.Default) {
                 (library.plays.first().asSequence().map { it.track } + likes.value + downloads.value)
                     .filter { !it.isEpisode && artistName(it.artist).equals(name, true) }.distinctBy { it.id }.toList()
@@ -264,7 +329,7 @@ class MusicModel @Inject constructor(
         }
     }
 
-    fun members(id: String) = library.members(id).flowOn(Dispatchers.Default)
+    fun members(id: String) = library.members(id)
     fun retrySearch() { retry.update { it + 1 } }
     fun rememberSearch() {
         if (searchInput.value.offline) return
@@ -377,6 +442,7 @@ class MusicModel @Inject constructor(
     fun setTheme(value: String) = action { settings.theme(value) }
     fun clearCache(clearImages: suspend () -> Unit) = action {
         withContext(Dispatchers.IO) { catalog.clearCache(); clearImages() }
+        searches.clear()
         message.tryEmit("Cache de capas, buscas e áudio limpo.")
     }
 
@@ -391,7 +457,7 @@ class MusicModel @Inject constructor(
     }
     fun next() = transport.next()
     fun retryLyrics() = transport.lyrics(refresh=true)
-    override fun onCleared() { transport.close(); super.onCleared() }
+    override fun onCleared() { transport.close() }
 
     private fun action(block: suspend () -> Unit) = viewModelScope.launch {
         val result = attempt(block)

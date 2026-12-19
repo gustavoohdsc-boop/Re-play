@@ -1,5 +1,6 @@
 package com.redento.data
 
+import androidx.core.content.edit
 import android.content.Context
 import androidx.work.*
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,14 +60,65 @@ internal fun queuedChunks(requests: List<AudioRequest>, activeTrackTags: Set<Str
 internal fun shouldRetrySong(kind: DownloadFailure, failedAttempts: Int) =
     kind != DownloadFailure.PERMANENT && failedAttempts <= 3
 
+internal const val YOUTUBE_AUDIO = "source-youtube"
+
+internal fun WorkInfo.waitingForYoutube(): Boolean =
+    YOUTUBE_AUDIO in tags && (state == WorkInfo.State.ENQUEUED || state == WorkInfo.State.RUNNING)
+
+internal data class ActiveTransfer(val id: UUID, val running: Boolean)
+
+internal fun activeTransfersByTag(rows: List<WorkInfo>, youtubePaused: Boolean): Map<String, ActiveTransfer> = buildMap {
+    for (row in rows) {
+        if (row.state.isFinished) continue
+        val tag = row.trackTag() ?: continue
+        val running = row.state == WorkInfo.State.RUNNING && !(youtubePaused && row.waitingForYoutube())
+        put(tag, ActiveTransfer(row.id, running))
+    }
+}
+
+private fun WorkInfo.sequenceNumber() =
+    tags.firstOrNull { it.startsWith("seq-") }?.substringAfter('-')?.toLongOrNull() ?: 0L
+
 private val enqueueOrder = compareBy<WorkInfo> { SERIAL_AUDIO in it.tags }
-    .thenBy { it.tags.firstOrNull { tag -> tag.startsWith("seq-") }?.substringAfter('-')?.toLongOrNull() ?: 0 }
+    .thenBy { it.sequenceNumber() }
     .thenBy { !it.state.isFinished }
 
-internal fun latestTransfers(rows: List<WorkInfo>, skipped: Set<String>): List<WorkInfo> =
-    rows.groupBy { it.trackTag() ?: it.id.toString() }.values.mapNotNull { history ->
-        history.maxWithOrNull(enqueueOrder)?.takeUnless { it.id.toString() in skipped }
+internal fun latestTransfers(rows: List<WorkInfo>, skipped: Set<String>): List<WorkInfo> {
+    // Select the newest attempt before hiding completed work. A successful retry
+    // or a cancelled replacement must suppress the earlier failure.
+    val newest = LinkedHashMap<String, WorkInfo>()
+    for (row in rows) {
+        val key = row.trackTag() ?: row.id.toString()
+        val previous = newest[key]
+        if (previous == null || enqueueOrder.compare(row, previous) > 0) newest[key] = row
+    }
+    return newest.values.filter {
+        (!it.state.isFinished || it.transferState == WorkInfo.State.FAILED) &&
+            (skipped.isEmpty() || it.id.toString() !in skipped)
     }.sortedWith(enqueueOrder)
+}
+
+internal data class DownloadSections(
+    val running: List<WorkInfo> = emptyList(),
+    val queued: List<WorkInfo> = emptyList(),
+    val failed: List<WorkInfo> = emptyList()
+) {
+    val waitingForYoutube = running.any { it.waitingForYoutube() } || queued.any { it.waitingForYoutube() }
+    val empty = running.isEmpty() && queued.isEmpty() && failed.isEmpty()
+}
+
+internal fun downloadSections(jobs: List<WorkInfo>): DownloadSections {
+    val running = mutableListOf<WorkInfo>()
+    val queued = mutableListOf<WorkInfo>()
+    val failed = mutableListOf<WorkInfo>()
+    for (job in jobs) when (job.transferState) {
+        WorkInfo.State.RUNNING -> running.add(job)
+        WorkInfo.State.FAILED -> failed.add(job)
+        WorkInfo.State.BLOCKED, WorkInfo.State.ENQUEUED -> queued.add(job)
+        else -> Unit
+    }
+    return DownloadSections(running, queued, failed)
+}
 
 /** One WorkManager chain owns the downloader. Normal per-song outcomes always unblock its successor. */
 @Singleton class DownloadQueue @Inject constructor(@ApplicationContext context: Context, private val settings: Settings) {
@@ -96,12 +148,13 @@ internal fun latestTransfers(rows: List<WorkInfo>, skipped: Set<String>): List<W
                     OneTimeWorkRequestBuilder<AudioDownload>()
                         .setInputData(workDataOf("request" to song.key, "youtube" to song.youtube, "best" to song.best))
                         .addTag(if (song.best) "playlist-best" else "single")
+                        .apply { if (song.youtube) addTag(YOUTUBE_AUDIO) }
                         .addTag(AUDIO_TAG).addTag(SERIAL_AUDIO).addTag("seq-" + sequence++)
                         .addTag("track-" + song.key).addTag("title-" + song.title.take(150))
                         .setConstraints(constraints)
                         .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build()
                 }
-                prefs.edit().putLong("seq", sequence).apply()
+                prefs.edit { putLong("seq", sequence) }
                 var chain = work.beginUniqueWork(SERIAL_AUDIO, ExistingWorkPolicy.APPEND_OR_REPLACE, tasks.first())
                 for (task in tasks.drop(1)) chain = chain.then(task)
                 chain.enqueue().await()
@@ -113,7 +166,7 @@ internal fun latestTransfers(rows: List<WorkInfo>, skipped: Set<String>): List<W
 
     private fun storeCancelled(ids: Set<String>) {
         if (ids == cancelled.value) return
-        check(prefs.edit().putStringSet("cancelled", ids).commit()) { "Não foi possível salvar o cancelamento." }
+        prefs.commitChecked("Não foi possível salvar o cancelamento.") { putStringSet("cancelled", ids) }
         cancelled.value = ids
     }
 
@@ -145,16 +198,16 @@ internal fun latestTransfers(rows: List<WorkInfo>, skipped: Set<String>): List<W
         val failures = prefs.getInt(key, 0) + 1
         if (youtube && kind == DownloadFailure.RATE_LIMIT) {
             val until = System.currentTimeMillis() + cooldownMillis(failures)
-            prefs.edit().putLong("pause-until", until).apply()
+            prefs.edit { putLong("pause-until", until) }
             pauseUntil.value = until
         }
         if (shouldRetrySong(kind, failures)) {
-            prefs.edit().putInt(key, failures).apply()
+            prefs.edit { putInt(key, failures) }
             return ListenableWorker.Result.retry()
         }
         finished(id)
         return ListenableWorker.Result.success(workDataOf("reason" to downloadError(detail)))
     }
 
-    internal fun finished(id: UUID) { prefs.edit().remove("tries-$id").apply() }
+    internal fun finished(id: UUID) { prefs.edit { remove("tries-$id") } }
 }

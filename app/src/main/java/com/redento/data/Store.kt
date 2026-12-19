@@ -68,6 +68,8 @@ internal fun newPlaylistMembers(id: String, tracks: List<Track>, existing: List<
     @Query("DELETE FROM SavedTrack WHERE id = :id") suspend fun unlike(id: String)
     @Query("SELECT * FROM Play ORDER BY timestamp DESC") fun plays(): Flow<List<Play>>
     @Query("SELECT * FROM Play ORDER BY timestamp DESC LIMIT 150") suspend fun recent():List<Play>
+    @Query("SELECT * FROM Play WHERE ms >= 30000 AND trackId NOT GLOB 'pod:*' ORDER BY timestamp DESC")
+    suspend fun musicHistory(): List<Play>
     @Query("SELECT COUNT(DISTINCT trackId) FROM Play") suspend fun uniqueTracks():Int
     // SQLite returns the JSON from the row with the single MAX aggregate.
     @Query("""SELECT CASE WHEN timestamp >= :today THEN 0 WHEN timestamp >= :yesterday THEN 1
@@ -195,12 +197,17 @@ internal class ListeningHistory(private val decode: (String) -> Track?) {
     private val writeQueue = Channel<Play>(Channel.UNLIMITED)
     val writeErrors = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    val likes = dao.likes().map { rows -> rows.mapNotNull { safeDecode(it.json) } }
+    val likes = dao.likes().map { rows -> rows.mapNotNull { safeDecode(it.json) } }.flowOn(Dispatchers.Default)
     val plays = flow {
         val history = ListeningHistory(::safeDecode)
         dao.plays().collect { rows -> emit(history.read(rows)) }
     }.flowOn(Dispatchers.Default)
     private val historyRevision = MutableStateFlow(0L)
+    // Listen for session changes and qualification at 30s, not every position write.
+    internal val recommendationHistory = flow {
+        val history = ListeningHistory(::safeDecode)
+        historyRevision.collect { emit(history.read(dao.musicHistory())) }
+    }.flowOn(Dispatchers.Default)
     val recent = historyRevision.map { ListeningHistory(::safeDecode).read(dao.recent()) }.flowOn(Dispatchers.Default)
     val uniqueTracks = historyRevision.map { dao.uniqueTracks() }
     internal fun grouped(dates:HistoryDates, limit:Int) = historyRevision.map {
@@ -235,8 +242,8 @@ internal class ListeningHistory(private val decode: (String) -> Track?) {
         }
     }
 
-    private fun encode(track: Track) = tracks.toJson(track)
-    private fun decode(json: String) = requireNotNull(tracks.fromJson(json))
+    internal fun encode(track: Track) = tracks.toJson(track)
+    internal fun decode(json: String) = requireNotNull(tracks.fromJson(json))
     private fun safeDecode(json: String) = runCatching { decode(json) }.getOrNull()
     suspend fun saveMix(id: String, title: String, songs: List<Track>) = db.withTransaction {
         dao.list(UserList(id, title))
@@ -264,7 +271,7 @@ internal class ListeningHistory(private val decode: (String) -> Track?) {
     fun record(id: String, track: Track, started: Long, ms: Long) {
         writeQueue.trySend(Play(id, track.id, track.artistId, track.genre, started, ms, encode(track)))
     }
-    fun members(id: String) = dao.members(id).map { rows -> rows.mapNotNull { safeDecode(it.json) } }
+    fun members(id: String) = dao.members(id).map { rows -> rows.mapNotNull { safeDecode(it.json) } }.flowOn(Dispatchers.Default)
     suspend fun playlist(id: String) = dao.list(id)
     suspend fun remember(query: String) = db.withTransaction {
         dao.query(SearchEntry(query, System.currentTimeMillis()))

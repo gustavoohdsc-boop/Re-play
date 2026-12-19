@@ -148,8 +148,8 @@ internal fun StatsScreen(model: MusicModel, recap: (Boolean) -> Unit, search: (B
                 }
                 itemsIndexed(shown, key = { _, rank -> "rank:${kind.name}:${rank.id}" }) { index, rank ->
                     RankRow(rank, index, kind, byTime, ranks.first(), Modifier.animateItem()) {
-                        val queue = if (kind == ChartKind.TRACK) top.drop(index) else rank.songs
-                        model.start(queue.first(), queue.drop(1))
+                        if (kind == ChartKind.TRACK) model.transport.startAt(top, index)
+                        else model.transport.startAt(rank.songs, 0)
                     }
                 }
                 if (ranks.size > 5) item {
@@ -178,11 +178,14 @@ private fun ListeningSummary(stats: Statistics, first: LocalDate, last: LocalDat
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(listOf(petal, Color(0xFFFFC1D1), Color(0xFFFFCE9D))))) {
             val disc = (maxWidth * .44f).coerceAtMost(188.dp)
-            if (stats.podcasts) MotionArt(MotionStyle.VOICE, Modifier.align(Alignment.CenterEnd).size(disc * .72f), ink)
-            else RecordArt(Modifier.align(Alignment.CenterEnd).offset(x = disc * .26f).size(disc),pool)
+            val style = if (stats.podcasts) MotionStyle.VOICE else motionFor(stats.genres.firstOrNull()?.name.orEmpty())
+            Box(Modifier.align(Alignment.CenterEnd).offset(x = disc * .18f).size(disc)
+                .background(ink, CircleShape), contentAlignment = Alignment.Center) {
+                MotionArt(style, Modifier.fillMaxSize(.65f), Color(style.tint), continuous = false)
+            }
             Column(Modifier.padding(start = 18.dp, end = disc * .75f, top = 18.dp, bottom = 18.dp)) {
                 Eyebrow("Tempo ouvido", ink)
-                val animated = androidx.compose.animation.core.animateFloatAsState(stats.totalMs.toFloat(), androidx.compose.animation.core.tween(480), label="Tempo ouvido")
+                val animated = androidx.compose.animation.core.animateFloatAsState(stats.totalMs.toFloat(), androidx.compose.animation.core.tween(if (LocalReduceMotion.current) 0 else 480), label="Tempo ouvido")
                 val time = listeningTime(if (animated.value == stats.totalMs.toFloat()) stats.totalMs else animated.value.toLong())
                 Text(time, color = ink, fontWeight = FontWeight.Black, letterSpacing = (-1.6).sp,
                     fontSize = if (time.length > 9) 30.sp else 38.sp, lineHeight = 42.sp)
@@ -197,6 +200,35 @@ private fun ListeningSummary(stats: Statistics, first: LocalDate, last: LocalDat
                     }, style = MaterialTheme.typography.labelMedium, color = ink, fontWeight = FontWeight.Bold)
                 } else Text("${daysLabel(stats.calendar.size)} com ${if (stats.podcasts) "podcasts" else "música"}", color = ink,
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+        }
+        val busiest = remember(stats.calendar) { stats.calendar.maxByOrNull { it.value } }
+        if (busiest != null) {
+            val progress = entrance(stats.calendar, 540)
+            val recentDays = remember(stats.calendar, last) {
+                (13 downTo 0).map { stats.calendar[last.minusDays(it.toLong())] ?: 0L }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp)
+                .background(c.surfaceContainer, RoundedCornerShape(18.dp)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Dia recorde", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                    Text("${busiest.key.format(shortDay)} · ${listeningTime(busiest.value)}", fontWeight = FontWeight.Bold)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Canvas(Modifier.size(102.dp, 30.dp)) {
+                        val step = size.width / 14
+                        recentDays.forEachIndexed { i, value ->
+                            val x = (i + .5f) * step
+                            val height = value.toFloat() / busiest.value.coerceAtLeast(1) * (size.height - step)
+                            drawLine(if (value == 0L) c.outlineVariant else c.primary,
+                                Offset(x, size.height - step / 2),
+                                Offset(x, size.height - step / 2 - height * progress.value),
+                                step * .6f, StrokeCap.Round)
+                        }
+                    }
+                    Text("Últimos 14 dias", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -271,12 +303,14 @@ private fun HourPanel(stats: Statistics) {
             }
             IconButton({ selected = (selected + 1) % 24 }) { Glyph(R.drawable.ic_next, "Próxima hora") }
         }
+        val grow = entrance(stats.hours, 620)
         Canvas(Modifier.fillMaxWidth().height(98.dp).pointerInput(Unit) {
             detectTapGestures { selected = hourAt(it.x / size.width) }
         }.semantics { contentDescription = "Tempo por hora. Use os botões para consultar cada horário." }) {
             val unit = size.width / 24
             stats.hours.forEachIndexed { i, ms ->
-                val h = (size.height * (ms.toFloat() / max)).coerceAtLeast(4.dp.toPx())
+                val phase = (grow.value * 1.35f - i * .015f).coerceIn(0f, 1f)
+                val h = (size.height * phase * (ms.toFloat() / max)).coerceAtLeast(4.dp.toPx())
                 drawRoundRect(when {
                     i == selected -> c.secondary
                     ms == 0L -> c.onSurface.copy(alpha = .15f)

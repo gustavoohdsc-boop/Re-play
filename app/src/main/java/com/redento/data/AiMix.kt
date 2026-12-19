@@ -1,5 +1,6 @@
 package com.redento.data
 
+import androidx.core.content.edit
 import android.content.Context
 import android.security.keystore.*
 import android.util.Base64
@@ -58,7 +59,7 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
         return String(cipher.doFinal(read("token")), Charsets.UTF_8)
     }
     private fun note(text: String) {
-        prefs.edit().putString("status",text).apply()
+        prefs.edit { putString("status",text) }
         status.value = text
     }
     suspend fun configure(service: AiProvider, name: String, secret: String) = withContext(Dispatchers.IO) {
@@ -67,9 +68,12 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,key())
             val encrypted = cipher.doFinal(secret.trim().toByteArray())
-            check(prefs.edit().putString("provider",service.name).putString("model",name.trim())
-                .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .putString("token",Base64.encodeToString(encrypted,Base64.NO_WRAP)).commit())
+            prefs.commitChecked {
+                putString("provider", service.name)
+                putString("model", name.trim())
+                putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                putString("token", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            }
             enabled.value = true
             note("Agendado. Aguardando conexão.")
             val request = PeriodicWorkRequestBuilder<AiWorker>(24,TimeUnit.HOURS)
@@ -81,7 +85,7 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
         work.cancelUniqueWork("daily-ai")
         http.dispatcher.cancelAll()
         lock.withLock {
-            prefs.edit().remove("token").remove("iv").apply()
+            prefs.edit { remove("token").remove("iv") }
             enabled.value = false
             note("")
         }
@@ -110,7 +114,7 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
                 })
                 return ""
             }
-            JSONObject(response.body!!.string()).getJSONArray("choices").getJSONObject(0)
+            JSONObject(response.body.string()).getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
         }
     }
@@ -140,7 +144,7 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
                 val pool = available.filterNot { song -> previous.any { it.id == song.id } }.ifEmpty { available }
                 if (pool.isEmpty()) { note("Sem sugestões do catálogo. Nova tentativa amanhã."); return@withLock }
                 ensureActive()
-                check(prefs.edit().putString("last",day).commit())
+                prefs.commitChecked { putString("last", day) }
                 val ranked=try { rankedSongs(pool,ask(profile,pool)) }
                     catch(e:CancellationException){ throw e }
                     catch(_:Exception){ emptyList() }
@@ -149,7 +153,7 @@ enum class AiProvider(val label: String, val url: String, val model: String) {
                 val title=if(ranked.isEmpty()) "Rádio do dia · " else "Seleção IA · "
                 val id = "ai-$day"
                 library.saveMix(id,title + LocalDate.parse(day).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")),tracks)
-                prefs.edit().putString("list",id).apply()
+                prefs.edit { putString("list",id) }
                 latest.value = id
                 if(ranked.isEmpty()) note("IA indisponível. Rádio do dia salva com ${tracks.size} faixas. "+status.value.takeUnless { it=="Escolhendo músicas…" }.orEmpty())
                 else note("${tracks.size} músicas na última seleção.")

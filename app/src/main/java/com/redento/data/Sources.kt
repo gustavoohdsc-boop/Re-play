@@ -1,5 +1,7 @@
 package com.redento.data
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import com.redento.domain.*
@@ -89,7 +91,7 @@ private val collectionKey = Regex("[A-Za-z0-9_-]{10,128}")
                     }
                 } catch (e: Exception) {
                     // The upstream updater compares this tag before attempting a download.
-                    preferences.edit().remove("dlpVersion").remove("dlpVersionName").apply()
+                    preferences.edit { remove("dlpVersion").remove("dlpVersionName") }
                     throw e
                 }
             }
@@ -127,7 +129,7 @@ private val collectionKey = Regex("[A-Za-z0-9_-]{10,128}")
             genre = musicGenre(row.field("genre").ifBlank { row.optJSONArray("genres")?.optString(0).orEmpty() }))
     }
 
-    private fun collectionSearch(query: String, kind: Kind) = Uri.parse("https://www.youtube.com/results").buildUpon()
+    private fun collectionSearch(query: String, kind: Kind) = "https://www.youtube.com/results".toUri().buildUpon()
         .appendQueryParameter("search_query", query).appendQueryParameter("sp", if (kind == Kind.ARTIST) "EgIQAg==" else "EgIQAw==").build().toString()
 
     suspend fun artists(query:String, related:Boolean):List<MusicCollection> {
@@ -164,7 +166,7 @@ private val collectionKey = Regex("[A-Za-z0-9_-]{10,128}")
                     response.getJSONArray("entries")
                     response.rows("entries").mapNotNull { track(it) }
                 }
-                else -> runInterruptible(Dispatchers.IO) { val base = engines.server(engine)
+                else -> kotlinx.coroutines.withContext(Dispatchers.IO) { val base = engines.server(engine)
                     NativeCatalog.songs(engine,base,query,engines.bridgeToken(engine,base)) }
             }
             Results(tracks=songs)
@@ -181,7 +183,7 @@ private val collectionKey = Regex("[A-Za-z0-9_-]{10,128}")
     }
 
     private suspend fun dlpSongs(query:String):List<Track> {
-        val url = Uri.parse("https://music.youtube.com/search").buildUpon().appendQueryParameter("q", query).fragment("songs").build()
+        val url = "https://music.youtube.com/search".toUri().buildUpon().appendQueryParameter("q", query).fragment("songs").build()
         val tracks = try {
             val response = listing(url.toString())
             if (response.getJSONArray("entries").length() == 0) return emptyList()

@@ -1,5 +1,6 @@
 package com.redento.data
 
+import androidx.core.content.edit
 import android.content.Context
 import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,7 +37,7 @@ internal fun diagnosticReport(version: String?, sdk: Int, events: List<String>):
             cause?.javaClass?.simpleName, frame?.let { "${it.className.substringAfterLast('.') }.${it.methodName}:${it.lineNumber}" }, duration?.let { "${it}ms" }, code?.let { "Media3=$it" },
             status?.let { "HTTP=$it" }, engine?.let { "Motor=${it.name}" }).joinToString(" · ")
         val recent = (lines() + line).takeLast(40)
-        prefs.edit().putString("recent", recent.joinToString("\n")).apply()
+        prefs.edit { putString("recent", recent.joinToString("\n")) }
     }
     @Synchronized fun lines(): List<String> = prefs.getString("recent", "").orEmpty().lineSequence().filter(String::isNotBlank).toList()
 }

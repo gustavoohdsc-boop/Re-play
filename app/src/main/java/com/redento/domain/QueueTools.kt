@@ -82,3 +82,12 @@ internal fun removalRanges(indices: List<Int>): List<IntRange> = buildList {
         }
     }
 }
+
+// Null means identity mapping. A playlist search locates a row without slicing the queue.
+internal fun playlistPositions(tracks: List<Track>, query: String): List<Int>? {
+    val text = query.trim()
+    if (text.isEmpty()) return null
+    return tracks.indices.filter { i ->
+        tracks[i].title.contains(text, true) || tracks[i].artist.contains(text, true)
+    }
+}

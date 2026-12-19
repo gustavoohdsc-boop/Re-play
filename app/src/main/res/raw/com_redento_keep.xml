@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YoutubeDL.init_ytdlp in the external AAR opens R.raw.ytdlp on first use.
+     Keep our bundled version even when the resource shrinker cannot see this call. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/ytdlp" />

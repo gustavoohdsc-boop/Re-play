@@ -48,20 +48,24 @@ internal suspend fun extractTone(url: String, bitmap: Bitmap): Color? = withCont
     color
 }
 
-internal fun Modifier.trackSwipe(key: String, action: (Float) -> Unit) = pointerInput(key) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val edge = 24.dp.toPx()
-        if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
-        var distance = 0f
-        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-            distance = over
-            change.consume()
-        } ?: return@awaitEachGesture
-        val completed = horizontalDrag(drag.id) { change ->
-            distance += change.positionChange().x
-            change.consume()
+@Composable
+internal fun Modifier.trackSwipe(key: String, action: (Float) -> Unit): Modifier {
+    val latest by rememberUpdatedState(action)
+    return pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val edge = 24.dp.toPx()
+            if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+            var distance = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                distance = over
+                change.consume()
+            } ?: return@awaitEachGesture
+            val completed = horizontalDrag(drag.id) { change ->
+                distance += change.positionChange().x
+                change.consume()
+            }
+            if (completed && kotlin.math.abs(distance) >= 64.dp.toPx()) latest(distance)
         }
-        if (completed && kotlin.math.abs(distance) >= 64.dp.toPx()) action(distance)
     }
 }

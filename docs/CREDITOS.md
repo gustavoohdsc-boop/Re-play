@@ -1,6 +1,6 @@
 # Créditos e código de terceiros
 
-Re-play 2.2.6 © 2026 gustavoohdsc-boop. Distribuído sob a [GNU GPL versão 3](../LICENSE), sem garantia. O projeto combina trabalho humano com assistência de inteligência artificial. As marcas e os conteúdos dos serviços citados pertencem a seus respectivos titulares.
+Re-play 2.2.7 © 2026 gustavoohdsc-boop. Distribuído sob a [GNU GPL versão 3](../LICENSE), sem garantia. O projeto combina trabalho humano com assistência de inteligência artificial. As marcas e os conteúdos dos serviços citados pertencem a seus respectivos titulares.
 
 O [arquivo de compilação](../app/build.gradle.kts) identifica as versões diretas. Os componentes de terceiros mantêm suas licenças e avisos de autoria. Veja também [FONTES.txt](../app/src/main/assets/FONTES.txt) e a [licença do NewPipe Extractor](../app/src/main/assets/NewPipe-LICENSE.txt).
 
@@ -15,4 +15,4 @@ O [arquivo de compilação](../app/build.gradle.kts) identifica as versões dire
 | AndroidX e Media3 | [AndroidX](https://android.googlesource.com/platform/frameworks/support/) · [Media3](https://github.com/androidx/media) |
 | Demais bibliotecas | [Kotlin](https://github.com/JetBrains/kotlin), [Coroutines](https://github.com/Kotlin/kotlinx.coroutines), [Coil](https://github.com/coil-kt/coil), [Dagger](https://github.com/google/dagger), [Moshi](https://github.com/square/moshi), [OkHttp](https://github.com/square/okhttp), [desugar](https://github.com/google/desugar_jdk_libs) e [Google Play Services](https://developers.google.com/android/guides/overview) |
 
-O pacote [Fontes de dependências](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.6/Re-play-2.2.6-dependencias.zip) inclui as fontes publicadas do NewPipe Extractor, nanojson e dos módulos Java/Kotlin de youtubedl-android. O código do aplicativo está no [marco v2.2.6](https://github.com/gustavoohdsc-boop/Re-play/tree/v2.2.6). Veja [como compilar](COMPILAR.md).
+O pacote [Fontes de dependências](https://github.com/gustavoohdsc-boop/Re-play/releases/download/v2.2.7/Re-play-2.2.7-dependencias.zip) inclui as fontes publicadas do NewPipe Extractor, nanojson e dos módulos Java/Kotlin de youtubedl-android. O código do aplicativo está no [marco v2.2.7](https://github.com/gustavoohdsc-boop/Re-play/tree/v2.2.7). Veja [como compilar](COMPILAR.md).

@@ -57,7 +57,7 @@ internal fun SoundSheet(model: MusicModel, dismiss: () -> Unit) {
     DisposableEffect(model) {
         onDispose { model.adjustSound(model.sound.value) }
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,13 +86,14 @@ internal fun SoundSheet(model: MusicModel, dismiss: () -> Unit) {
                 val value = (if (db > 0) "+" else "") + "$db dB"
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.width(68.dp), style = MaterialTheme.typography.labelLarge)
-                    Slider(db.toFloat(), { newValue ->
+                    val slider = remember { SliderState(db.toFloat(), steps = 17, trackRange = -9f..9f) }
+                    slider.value = db.toFloat()
+                    Slider(slider, { newValue ->
                         val current = model.sound.value
                         val updated = current.levels.toMutableList()
                         updated[i] = newValue.roundToInt()
                         model.adjustSound(current.copy(enabled = true, levels = updated), save = false)
                     }, Modifier.weight(1f).semantics { contentDescription = label; stateDescription = value },
-                        valueRange = -9f..9f, steps = 17,
                         onValueChangeFinished = { model.adjustSound(model.sound.value) })
                     Text(value, Modifier.width(60.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End,
                         color = if (db == 0) colors.onSurfaceVariant else colors.primary, style = MaterialTheme.typography.labelLarge)
@@ -121,7 +122,7 @@ internal fun SoundSettings(model: MusicModel) {
     var show by remember { mutableStateOf(false) }
     val profile by model.sound.collectAsStateWithLifecycle()
     val active = listOfNotNull(profile.preset.takeIf { profile.enabled }, "Volume normalizado".takeIf { profile.normalize })
-    ListItem(headlineContent = { Text("Equalizador e volume") },
+    ListItem(content = { Text("Equalizador e volume") },
         supportingContent = { Text(active.joinToString(" · ").ifBlank { "Efeitos desligados" }) },
         leadingContent = { Glyph(R.drawable.ic_sound, null) }, modifier = Modifier.clickable { show = true })
     if (show) SoundSheet(model) { show = false }

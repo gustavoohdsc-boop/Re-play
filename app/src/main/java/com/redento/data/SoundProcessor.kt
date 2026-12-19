@@ -14,7 +14,7 @@ import java.nio.ByteBuffer
 internal class SoundRenderers(context: Context, private val settings: Settings) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
         DefaultAudioSink.Builder(context)
-            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(SoundProcessor { settings.sound.value }))
             .build()
 }
@@ -26,7 +26,7 @@ private class SoundProcessor(private val profile: () -> SoundProfile) : BaseAudi
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioFormat.NOT_SET
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) {
         engine = if (inputAudioFormat.channelCount > 0 && inputAudioFormat.sampleRate > 0)
             SoundEngine(inputAudioFormat.sampleRate, inputAudioFormat.channelCount) else null
     }

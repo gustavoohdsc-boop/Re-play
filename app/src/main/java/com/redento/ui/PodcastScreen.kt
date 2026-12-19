@@ -77,7 +77,7 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                         val active = player.track?.id == track.id
                         val pause = active && player.canPause
                         ListItem(
-                            headlineContent = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            content = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 val total = if (track.seconds > 0) " de " + playbackTime(track.seconds.toFloat()) else ""
                                 Text(playbackTime(position / 1000f) + total + " · " + track.artist,
@@ -108,7 +108,7 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                 }
                 items((results as? Load.Ready)?.value.orEmpty(), key = { it.feed }) { show ->
                     ListItem(
-                        headlineContent = { Text(show.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        content = { Text(show.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(show.author, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { Cover(show.art, Modifier.size(62.dp), show.name) },
                         trailingContent = { Glyph(R.drawable.ic_next, null) },
@@ -137,7 +137,7 @@ private fun PodcastBanner(title: String, detail: String) {
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(detail, color = Color.White, style = MaterialTheme.typography.bodyMedium)
         }
-        MotionArt(MotionStyle.VOICE, Modifier.size(80.dp), petal)
+        MotionArt(MotionStyle.VOICE, Modifier.size(80.dp), petal, continuous = false)
     }
 }
 
@@ -186,10 +186,15 @@ private fun EpisodeList(show: Show, model: MusicModel) {
             val local = track in saved
             val job = jobs[remember(track.id) { model.jobTag(track) }]
             ListItem(
-                headlineContent = { Text(track.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
+                content = { Text(track.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 supportingContent = {
                     val length = if (track.seconds > 0) playbackTime(track.seconds.toFloat()) else "Áudio"
-                    Text(length + when { local -> " · Baixado"; job != null -> " · Na fila de downloads"; else -> "" })
+                    Text(length + when {
+                        local -> " · Baixado"
+                        job?.running == true -> " · Baixando"
+                        job != null -> " · Na fila de downloads"
+                        else -> ""
+                    })
                 },
                 leadingContent = { FilledTonalIconButton({ model.start(track, emptyList()) }) {
                     Glyph(R.drawable.ic_play, "Reproduzir ${track.title}")
@@ -197,7 +202,7 @@ private fun EpisodeList(show: Show, model: MusicModel) {
                 trailingContent = {
                     when {
                         local -> Glyph(R.drawable.ic_check, "Disponível offline")
-                        job != null -> TextButton({ model.cancelDownload(job) }) { Text("Cancelar") }
+                        job != null -> TextButton({ model.cancelDownload(job.id) }) { Text("Cancelar") }
                         else -> IconButton({ model.download(track) }) { Glyph(R.drawable.ic_download,"Baixar episódio") }
                     }
                 },

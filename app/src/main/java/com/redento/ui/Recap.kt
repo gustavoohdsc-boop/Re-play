@@ -16,6 +16,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.redento.domain.sharperArt
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,6 +78,7 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
         if (cards == null) { LoadContent(Load.Busy) {}; return }
         if (cards.isEmpty()) { Empty(if (podcasts) "Nenhum podcast ouvido em $year." else "Nenhuma música ouvida em $year."); return }
         key(year, podcasts, cards.size) {
+            val reduced = LocalReduceMotion.current
             val pager = rememberPagerState { cards.size }
             val scope = rememberCoroutineScope()
             val c = MaterialTheme.colorScheme
@@ -85,7 +92,8 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 8.dp) { i ->
                 val card = cards[i]
                 Column(Modifier.fillMaxSize().graphicsLayer {
-                    val offset = abs(pager.getOffsetDistanceInPages(i)).coerceIn(0f, 1f)
+                    val offset = if (reduced) 0f else abs(pager.getOffsetDistanceInPages(i)).coerceIn(0f, 1f)
+                    rotationZ = offset * (if (i % 2 == 0) 4f else -4f)
                     scaleX = 1f - .09f * offset
                     scaleY = scaleX
                     alpha = 1f - .5f * offset
@@ -99,7 +107,12 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
                     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                         LoadContent(preview) {
                             Box(Modifier.aspectRatio(9/16f).clip(RoundedCornerShape(22.dp))) {
-                                Image(it.asImageBitmap(), card.description(year), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                val reveal = if (pager.settledPage == i) entrance(card, 850) else null
+                                Image(it.asImageBitmap(), card.description(year), Modifier.fillMaxSize()
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (reveal != null && reveal.value < 1f) revealStory(card, reveal.value)
+                                    }, contentScale = ContentScale.Fit)
                                 if (pager.currentPage == i) {
                                     Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.35f).fillMaxHeight(.119f)
                                         .background(androidx.compose.ui.graphics.Color(0xff091923)), contentAlignment = Alignment.Center) {
@@ -157,9 +170,13 @@ private suspend fun posterBitmap(context: Context, year: Int, story: Story): Bit
                                 com.redento.data.DownloadDeps::class.java).downtify().cover(url)
                         } else url
                         val edge = if (story.list) 256 else 760
-                        val result = loader.execute(ImageRequest.Builder(context).data(data).size(edge,edge)
-                            .allowHardware(false).build())
-                        (result.image as? BitmapImage)?.bitmap
+                        suspend fun load(source: Any?): Bitmap? {
+                            val result = loader.execute(ImageRequest.Builder(context).data(source).size(edge,edge)
+                                .allowHardware(false).build())
+                            return (result.image as? BitmapImage)?.bitmap
+                        }
+                        val sharp = sharperArt(url, edge)
+                        if (sharp == url) load(data) else load(sharp) ?: load(data)
                     }
                 } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
                 bmp?.let { url to it }
@@ -185,4 +202,39 @@ private suspend fun shareCard(context: Context, year: Int, bitmap: Bitmap) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Compartilhar retrospectiva"))
+}
+
+// The printed poster remains unchanged. Coordinates use Poster.render's 1080 x 1920 grid.
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.revealStory(story: Story, progress: Float) {
+    val unit = size.width / 1080f
+    val fade = 1f - progress
+    val pivot = Offset(center.x, 854f * unit)
+    when (story.style) {
+        PosterStyle.SONGS -> {
+            val gap = if (story.lines.size >= 4) 226f else 296f
+            val start = 1000f - (story.lines.size - 1) * gap / 2
+            story.lines.indices.forEach { i ->
+                val left = (progress * 1.8f - i * .2f).coerceIn(0f, 1f)
+                drawRect(ink, Offset((64f + 952f * left) * unit, (start + gap*i - 94f)*unit),
+                    Size(952f * (1f - left) * unit, 188f * unit))
+            }
+        }
+        PosterStyle.ARTIST -> repeat(3) { i ->
+            drawCircle(ink, (315f + (95f + 35f*i)*progress)*unit, pivot,
+                alpha = fade, style = Stroke((5f + i*3f)*unit))
+        }
+        PosterStyle.TIME -> repeat(16) { i ->
+            val wave = (1f - abs(progress - i/20f)*4f).coerceAtLeast(0f)
+            val height = 380f * wave * fade * unit
+            val x = (90f + i*60f)*unit
+            drawLine(petal, Offset(x, pivot.y - height), Offset(x, pivot.y + height),
+                36f*unit, androidx.compose.ui.graphics.StrokeCap.Round, alpha = fade)
+        }
+        PosterStyle.ALBUM -> repeat(4) { i ->
+            val height = (fade * 1.6f - i*.2f).coerceIn(0f,1f) * 660f * unit
+            drawRect(if (i % 2 == 0) ink else petal,
+                Offset((210f + 165f*i)*unit, 524f*unit), Size(165f*unit, height))
+        }
+        PosterStyle.GENRE -> Unit // live genre animation occupies this area
+    }
 }

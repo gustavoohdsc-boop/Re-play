@@ -1,6 +1,6 @@
 package com.redento.ui
 
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.clickable
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.horizontalScroll
@@ -101,7 +101,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                 TextButton({
-                    val url = Uri.parse((account?.address ?: address).trim())
+                    val url = (account?.address ?: address).trim().toUri()
                     if (url.scheme in listOf("https", "http") && !url.host.isNullOrBlank()) {
                         try { CustomTabsIntent.Builder().build().launchUrl(context, url) }
                         catch (_: android.content.ActivityNotFoundException) { notice = "Instale um navegador para abrir o painel." }
@@ -125,7 +125,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                 is Load.Ready -> {
                     if (result.value.isEmpty()) item { Empty("A biblioteca do servidor está vazia.") }
                     itemsIndexed(result.value, key = { _, t -> t.id }) { index, t ->
-                        TrackRow(t, model) { model.start(t, result.value.drop(index + 1)) }
+                        TrackRow(t, model) { model.transport.startAt(result.value, index) }
                     }
                 }
                 else -> item { LoadContent(result, { revision++ }) {} }
@@ -137,7 +137,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                     if (current == null) {
                         if (listState.value.isEmpty()) item { Empty("Nenhuma playlist no servidor.") }
                         items(listState.value) { playlist ->
-                            ListItem(headlineContent = { Text(playlist.name) }, supportingContent = { Text("${playlist.ids.size} faixas") },
+                            ListItem(content = { Text(playlist.name) }, supportingContent = { Text("${playlist.ids.size} faixas") },
                                 modifier = Modifier.clickable { selected = playlist.name })
                         }
                     } else {
@@ -151,7 +151,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                                     enabled = members.isNotEmpty()) { Text("Baixar no celular") }
                             }
                         }
-                        itemsIndexed(members) { i, t -> TrackRow(t, model) { model.start(t, members.drop(i + 1)) } }
+                        itemsIndexed(members) { i, t -> TrackRow(t, model) { model.transport.startAt(members, i) } }
                     }
                 } else item {
                     if (tracksState !is Load.Ready) LoadContent(tracksState, { revision++ }) {}
@@ -163,7 +163,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                     items(result.value) { job ->
                         val label = when (job.status) { "error" -> "Falhou"; "done" -> "Concluído"
                             "queued" -> "Na fila"; "downloading" -> "Baixando"; else -> job.status }
-                        ListItem(headlineContent = { Text(job.title) }, supportingContent = { Text(listOf(label,job.message).filter(String::isNotBlank).joinToString(" · ")) })
+                        ListItem(content = { Text(job.title) }, supportingContent = { Text(listOf(label,job.message).filter(String::isNotBlank).joinToString(" · ")) })
                     }
                 }
                 else -> item { LoadContent(result, { revision++ }) {} }

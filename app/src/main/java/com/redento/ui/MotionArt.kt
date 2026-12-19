@@ -53,8 +53,15 @@ internal fun rhythmPhase(period: Int): State<Float> {
 
 // Only the canvas reads the frame clock. Text, lists and cover bitmaps remain stable.
 @Composable
-internal fun MotionArt(style: MotionStyle, modifier: Modifier, color: Color) {
-    val phase = rhythmPhase(style.period)
+internal fun MotionArt(style: MotionStyle, modifier: Modifier, color: Color, continuous: Boolean = true) {
+    val phase = if (continuous) rhythmPhase(style.period) else {
+        val active = animateArtwork()
+        val intro = remember(style) { Animatable(0f) }
+        LaunchedEffect(active, intro) {
+            if (active) intro.animateTo(PI.toFloat(), tween(850))
+        }
+        intro.asState()
+    }
     Canvas(modifier) {
         val a = phase.value
         val r = size.minDimension / 2
@@ -98,4 +105,13 @@ internal fun MotionArt(style: MotionStyle, modifier: Modifier, color: Color) {
             }
         }
     }
+}
+
+// Read this in the draw or layer phase so the list itself stays out of the frame loop.
+@Composable
+internal fun entrance(key: Any, duration: Int): State<Float> {
+    if (LocalReduceMotion.current) return remember { mutableFloatStateOf(1f) }
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(duration, easing = LinearOutSlowInEasing)) }
+    return progress.asState()
 }

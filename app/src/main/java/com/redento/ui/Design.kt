@@ -50,12 +50,13 @@ internal fun Eyebrow(text: String, color: Color = MaterialTheme.colorScheme.seco
 
 // Concentric grooves, two reflected slivers of light and a contrasting centre label.
 @Composable
-internal fun RecordArt(modifier: Modifier, label: Color = petal, spinning: Boolean = true) {
+internal fun RecordArt(modifier: Modifier, label: Color = petal, spinning: Boolean = true, continuous: Boolean = false) {
     val angle = remember { Animatable(0f) }
     val animate = spinning && animateArtwork()
-    LaunchedEffect(animate) {
+    LaunchedEffect(animate, continuous) {
         if (animate && coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor != 0f) {
-            angle.animateTo(angle.value + 360f, infiniteRepeatable(tween(12500, easing = LinearEasing)))
+            if (!continuous) angle.animateTo(34f, tween(800))
+            else angle.animateTo(angle.value + 360f, infiniteRepeatable(tween(12500, easing = LinearEasing)))
         }
     }
     Canvas(modifier.graphicsLayer { rotationZ = angle.value }) {

@@ -7,7 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.redento.R
@@ -20,7 +21,7 @@ internal fun AiSettings(model: MusicModel) {
     val enabled by ai.enabled.collectAsStateWithLifecycle()
     val status by ai.status.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf(false) }
-    ListItem(headlineContent = { Text("Seleção diária com IA", fontWeight = FontWeight.Bold) },
+    ListItem(content = { Text("Seleção diária com IA", fontWeight = FontWeight.Bold) },
         supportingContent = { Text(if (enabled) ai.provider.label + " · " + status else "Configurar provedor e chave") },
         leadingContent = { Glyph(R.drawable.ic_sound, null) }, trailingContent = { Glyph(R.drawable.ic_next,null) },
         modifier = Modifier.clickable { dialog = true })
@@ -28,13 +29,13 @@ internal fun AiSettings(model: MusicModel) {
         val scope = rememberCoroutineScope()
         var service by remember { mutableStateOf(ai.provider) }
         var name by remember { mutableStateOf(ai.model) }
-        var secret by remember { mutableStateOf("") }
+        val secret = remember(service) { TextFieldState() }
         var busy by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf(false) }
         fun save(remove: Boolean) {
             busy = true
             scope.launch {
-                val result = attempt { if (remove) ai.disable() else ai.configure(service, name, secret) }
+                val result = attempt { if (remove) ai.disable() else ai.configure(service, name, secret.text.toString()) }
                 busy = false
                 error = result is Load.Failed
                 if (!error) dialog = false
@@ -46,7 +47,7 @@ internal fun AiSettings(model: MusicModel) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AiProvider.entries.forEach { option ->
                         FilterChip(option == service, { if (option != service) {
-                            service = option; name = option.model; secret = ""
+                            service = option; name = option.model
                         } }, { Text(option.label) }, enabled = !busy)
                     }
                 }
@@ -57,15 +58,15 @@ internal fun AiSettings(model: MusicModel) {
                     }
                 }
                 OutlinedTextField(name,{name=it},label={ Text("Modelo") },singleLine=true,enabled=!busy)
-                OutlinedTextField(secret,{secret=it},label={ Text("Chave de API") },singleLine=true,
-                    visualTransformation=PasswordVisualTransformation(),enabled=!busy)
+                OutlinedSecureTextField(secret, label={ Text("Chave de API") },
+                    textObfuscationMode=TextObfuscationMode.Hidden,enabled=!busy)
                 Text("Ao ativar, você autoriza o envio dos títulos e artistas de até 16 músicas das suas curtidas e do histórico recente e de até 36 sugestões para ${service.label}. O provedor pode cobrar. A chave fica criptografada no aparelho.",
                     style = MaterialTheme.typography.bodySmall)
                 if (enabled) TextButton({ save(true) }, enabled = !busy) { Text("Desativar e apagar chave") }
                 if (error) Text("Não foi possível salvar. Confira a configuração.",color=MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
-            Button({ save(false) }, enabled = !busy && name.isNotBlank() && secret.isNotBlank()) {
+            Button({ save(false) }, enabled = !busy && name.isNotBlank() && secret.text.isNotBlank()) {
                 Text(if (enabled) "Atualizar" else "Ativar")
             }
         }, dismissButton = { TextButton({ dialog=false },enabled=!busy) { Text("Cancelar") } })

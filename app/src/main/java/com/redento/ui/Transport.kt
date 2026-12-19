@@ -1,5 +1,6 @@
 package com.redento.ui
 
+import androidx.core.content.edit
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
@@ -53,7 +54,7 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
         setSleepDeadline(maxOf(now, sleepUntil.value) + 5 * 60_000L)
     }
     private fun setSleepDeadline(until: Long) {
-        prefs.edit().putLong("sleepUntil", until).apply()
+        prefs.edit { putLong("sleepUntil", until) }
         sleepUntil.value = until
     }
     private val look = context.getSharedPreferences("player-look", Context.MODE_PRIVATE)
@@ -61,7 +62,7 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
     val showRemaining = remaining.asStateFlow()
     fun toggleRemaining() {
         remaining.value = !remaining.value
-        look.edit().putBoolean("remaining", remaining.value).apply()
+        look.edit { putBoolean("remaining", remaining.value) }
     }
     val seconds = MutableStateFlow(0f)
     fun lyricPositionMs() = controller?.currentPosition?.coerceAtLeast(0L) ?: (seconds.value * 1000).toLong()
@@ -129,6 +130,7 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
     private fun item(t: Track) = t.mediaItem(adapter.toJson(t))
     private var wasOffline = false
     private var queueIndex: Int? = null
+    private var earlier = emptyList<Track>()
     private var upcoming = emptyList<Track>()
     private var decoded = emptyMap<String, Track?>()
     private fun loadTracks(p: Player) {
@@ -149,14 +151,15 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
         val index = p.currentMediaItemIndex
         seconds.value = p.currentPosition.coerceAtLeast(0) / 1000f
         if (index != queueIndex) {
-            upcoming = upcomingIndices(p).mapNotNull { tracks.getOrNull(it) }
+            earlier = queueIndices(p, backward = true).mapNotNull { tracks.getOrNull(it) }
+            upcoming = queueIndices(p).mapNotNull { tracks.getOrNull(it) }
             queueIndex = index
         }
         val current = tracks.getOrNull(index)
         val offline = p.currentMediaItem?.mediaMetadata?.extras?.getBoolean("localOnly") == true
         val changed = current != state.value.track || offline != wasOffline
         wasOffline = offline
-        state.update { it.copy(track = current, nextTrack = tracks.getOrNull(p.nextMediaItemIndex), queue = upcoming,
+        state.update { it.copy(track = current, nextTrack = tracks.getOrNull(p.nextMediaItemIndex), queue = upcoming, earlier = earlier,
             playing = p.isPlaying, canPause = p.canPauseNow(), duration = p.duration.coerceAtLeast(0) / 1000f,
             speed = p.playbackParameters.speed, repeatMode = p.repeatMode, shuffle = p.shuffleModeEnabled, buffering = p.playbackState == Player.STATE_BUFFERING,
             lyrics = if (changed) Load.Busy else it.lyrics) }
@@ -219,18 +222,33 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
         if (track.isEpisode) track.resumePosition(prefs.getLong(track.bookmarkKey, 0L)) else 0L
 
     fun start(t: Track, after: List<Track>?) = command { p ->
-        val remaining = after?.map(::item) ?: upcomingIndices(p).map(p::getMediaItemAt)
+        val remaining = after?.map(::item) ?: queueIndices(p).map(p::getMediaItemAt)
+        if (after != null) p.repeatMode = if (after.isNotEmpty() && !t.isEpisode && after.none { it.isEpisode })
+            Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         p.setMediaItems(listOf(item(t)) + remaining, 0, resumeAt(t))
         p.prepare(); p.play()
     }
-    fun startOffline(tracks: List<Track>) = command { player ->
-        if (tracks.isNotEmpty()) {
-            player.setMediaItems(tracks.map { it.mediaItem(adapter.toJson(it), localOnly = true) }, 0, resumeAt(tracks.first()))
-            player.prepare()
-            player.play()
-        }
+    fun startOffline(tracks: List<Track>, index: Int = 0) = startAt(tracks, index, localOnly = true)
+
+    // Keep the complete timeline, including duplicate songs and the prefix before the tap.
+    fun startAt(tracks: List<Track>, index: Int, localOnly: Boolean = false, shuffle: Boolean? = null) = command { player ->
+        val selected = tracks.getOrNull(index) ?: return@command
+        if (shuffle != null) player.shuffleModeEnabled = shuffle
+        player.repeatMode = if (tracks.size > 1 && tracks.none { it.isEpisode })
+            Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        val media = tracks.map { it.mediaItem(adapter.toJson(it), localOnly = localOnly) }
+        player.setMediaItems(media, index, resumeAt(selected))
+        player.prepare()
+        player.play()
     }
+    fun playList(tracks: List<Track>, shuffled: Boolean, localOnly: Boolean = false) {
+        if (tracks.isEmpty()) return
+        startAt(tracks, if (shuffled) tracks.indices.random() else 0, localOnly, shuffled)
+    }
+
     fun startRadio(seed: Track) = command { p ->
+        p.shuffleModeEnabled = false
+        p.repeatMode = Player.REPEAT_MODE_OFF
         p.setMediaItem(seed.mediaItem(adapter.toJson(seed), radio = true))
         p.prepare(); p.play()
     }
@@ -243,7 +261,9 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
             player.pause()
         } else {
             // Media3 retains the failed position. Only replay a completed track from zero.
-            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+            if (player.playbackState == Player.STATE_ENDED && player.mediaItemCount > 0) {
+                player.seekToDefaultPosition(player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled))
+            }
             player.prepare()
             player.play()
         }
@@ -254,10 +274,18 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
         player.seekTo((player.currentPosition + seconds * 1000L).coerceIn(0L, end))
     }
     fun next() = command { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
-    fun previous() = command { it.seekToPrevious() }
+    fun previous() = command { player ->
+        if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+        else player.seekTo(0L)
+    }
     fun speed(value: Float) = command { it.setPlaybackSpeed(value) }
-    fun repeat() = command { it.repeatMode = (it.repeatMode + 1) % 3 }
-    fun shuffle() = command { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    fun repeat() = command { it.repeatMode = com.redento.nextRepeatMode(it.repeatMode) }
+    fun shuffle() = command { player ->
+        if (!player.shuffleModeEnabled && tracks.size > 1 && tracks.none { it?.isEpisode == true }) {
+            player.repeatMode = Player.REPEAT_MODE_ALL
+        }
+        player.shuffleModeEnabled = !player.shuffleModeEnabled
+    }
     fun playNext(t: Track, changeOrder: Boolean = false) = command { p ->
         if (p.shuffleModeEnabled || p.repeatMode == Player.REPEAT_MODE_ONE) {
             if (!changeOrder) {
@@ -271,21 +299,22 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
         p.addMediaItem((p.currentMediaItemIndex + 1).coerceIn(0, size), item(t))
         errors.tryEmit(if (size == 0) "Adicionada à fila." else "Vai tocar a seguir.")
     }
-    private fun upcomingIndices(player: Player): List<Int> {
+    private fun queueIndices(player: Player, backward: Boolean = false): List<Int> {
         val timeline = player.currentTimeline
         var index = player.currentMediaItemIndex
         if (index !in 0 until timeline.windowCount) return emptyList()
         return buildList {
             repeat(timeline.windowCount) {
-                index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                index = if (backward) timeline.getPreviousWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                    else timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
                 if (index == C.INDEX_UNSET) return@buildList
                 if (tracks.getOrNull(index) != null) add(index)
             }
         }
     }
-    private fun queueCommand(displayed: List<Track>, action: (MediaController, List<Int>) -> Unit) =
+    private fun queueCommand(displayed: List<Track>, backward: Boolean = false, action: (MediaController, List<Int>) -> Unit) =
         command { p ->
-            val indices = verifiedQueue(displayed, upcomingIndices(p)) { index ->
+            val indices = verifiedQueue(displayed, queueIndices(p, backward)) { index ->
                 decoded[p.getMediaItemAt(index).mediaId]
             }
             if (indices == null) {
@@ -308,7 +337,7 @@ class Transport @Inject constructor(@ApplicationContext context: Context, moshi:
             p.moveMediaItem(indices[from], indices[to])
         }
     }
-    fun skipTo(displayed: List<Track>, index: Int) = queueCommand(displayed) { p, indices ->
+    fun skipTo(displayed: List<Track>, index: Int, backward: Boolean = false) = queueCommand(displayed, backward) { p, indices ->
         indices.getOrNull(index)?.let { p.seekToDefaultPosition(it); p.prepare(); p.play() }
     }
     fun close() {

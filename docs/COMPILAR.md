@@ -1,6 +1,6 @@
-# Compilar o Re-play 2.2.6
+# Compilar o Re-play 2.2.7
 
-A versão publicada usa Kotlin, Jetpack Compose, Media3, Room e Hilt. O identificador Android continua sendo `com.redento` para preservar a identidade técnica do aplicativo. A versão 2.2.6 usa o código 37.
+A versão publicada usa Kotlin, Jetpack Compose, Media3, Room e Hilt. O identificador Android continua sendo `com.redento` para preservar a identidade técnica do aplicativo. A versão 2.2.7 usa o código 40.
 
 ## Ambiente
 

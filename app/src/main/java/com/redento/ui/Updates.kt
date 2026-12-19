@@ -1,8 +1,8 @@
 package com.redento.ui
 
+import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,7 +39,7 @@ internal fun AppUpdates() {
     var checking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     ListItem(
-        headlineContent = { Text("Verificar atualizações") },
+        content = { Text("Verificar atualizações") },
         supportingContent = { Text(if (checking) "Consultando o GitHub…" else "Re-play $installed · Toque para consultar o GitHub") },
         modifier = Modifier.clickable(enabled = !checking) {
             checking = true
@@ -64,7 +64,7 @@ internal fun AppUpdates() {
             confirmButton = {
                 TextButton({
                     try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$PROJECT_URL/releases/latest")))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, "$PROJECT_URL/releases/latest".toUri()))
                         message = null
                     } catch (_: ActivityNotFoundException) {
                         message = "Abra $PROJECT_URL/releases/latest em um navegador."

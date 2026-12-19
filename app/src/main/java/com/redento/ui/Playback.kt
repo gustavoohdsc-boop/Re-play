@@ -1,5 +1,6 @@
 package com.redento.ui
 
+import androidx.core.content.edit
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -144,7 +145,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                 contentAlignment = Alignment.Center) {
                 Crossfade(vinyl,animationSpec=tween(280),label="Visual do player") { disc ->
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                        if (disc) RecordArt(Modifier.fillMaxSize().shadow(16.dp,CircleShape),petal,state.playing)
+                        if (disc) RecordArt(Modifier.fillMaxSize().shadow(16.dp,CircleShape),petal,state.playing, continuous = true)
                         val shape = if (disc) CircleShape else RoundedCornerShape(20.dp)
                         Crossfade(track,Modifier.fillMaxSize(if(disc) .68f else 1f)
                             .shadow(12.dp,shape).border(2.dp,colors.onSurface.copy(alpha=.18f),shape),
@@ -154,7 +155,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                         }
                     }
                 }
-                Surface(onClick={ vinyl=!vinyl; prefs.edit().putBoolean("vinyl",vinyl).apply() },
+                Surface(onClick={ vinyl=!vinyl; prefs.edit { putBoolean("vinyl",vinyl) } },
                     modifier=Modifier.align(Alignment.BottomEnd).padding(6.dp),shape=CircleShape,
                     color=ink.copy(alpha=.94f),contentColor=petal) {
                     Text(if(vinyl) "Ver capa" else "Ver vinil",Modifier.padding(horizontal=14.dp,vertical=10.dp),
@@ -262,7 +263,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                 key(track.id) { LyricStage(state, model) { sheet = null } }
             }
         } else ModalBottomSheet(onDismissRequest = { sheet = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
             QueueSheet(state, model)
         }
     }
@@ -333,7 +334,9 @@ private fun SeekBar(duration: Float, model: MusicModel, episode: Boolean) {
     val progress = if (duration > 0f) position else 0f
     val colors = MaterialTheme.colorScheme
     Column {
-        Slider(progress, { seeking = it }, valueRange = 0f..total, enabled = duration > 0,
+        val slider = remember(total) { SliderState(progress, trackRange = 0f..total) }
+        slider.value = progress
+        Slider(slider, { seeking = it }, enabled = duration > 0,
             thumb = { Box(Modifier.size(15.dp).background(MaterialTheme.colorScheme.secondary,CircleShape)) },
             track = {
                 Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.18f))) {
@@ -383,6 +386,7 @@ internal fun trackMatches(tracks: List<Track>, query: String): List<IndexedValue
 @Composable
 private fun QueueSheet(state: PlayerState, model: MusicModel) {
     var query by remember { mutableStateOf("") }
+    var showEarlier by remember(state.track, state.earlier) { mutableStateOf(false) }
     var confirm by remember(state.track, state.queue) { mutableStateOf(false) }
     val result = trackMatches(state.queue, query)
     val matches = result.orEmpty()
@@ -407,7 +411,7 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
             state.track?.let { current ->
                 ListItem(
                     overlineContent = { Text(if (state.playing) "Tocando agora" else if (current.isEpisode) "Episódio atual" else "Faixa atual", color = colors.secondary) },
-                    headlineContent = { Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    content = { Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = { Cover(current.art, Modifier.size(48.dp), current.title) },
                     trailingContent = { PlayButton(state, model, false) },
@@ -415,6 +419,24 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                     colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerHigh)
                 )
             }
+            if (state.earlier.isNotEmpty()) {
+                TextButton({ showEarlier = !showEarlier }, Modifier.padding(horizontal = 8.dp)) {
+                    Glyph(R.drawable.ic_previous, null)
+                    Text(if (showEarlier) "Ocultar anteriores" else "Anteriores · ${state.earlier.size}",
+                        Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        if (showEarlier) items(state.earlier.size) { index ->
+            val song = state.earlier[index]
+            ListItem(
+                content = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingContent = { Cover(song.art, Modifier.size(40.dp), song.title) },
+                modifier = Modifier.clickable { model.transport.skipTo(state.earlier, index, backward = true) }
+            )
+        }
+        item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                     Text("A seguir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -432,7 +454,7 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                     label = { Text("Buscar na fila") },
                     trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Limpar") } })
             }
-            if (state.queue.isEmpty()) Empty("A fila está vazia.")
+            if (state.queue.isEmpty()) Empty(if (state.earlier.isEmpty()) "A fila está vazia." else "Fim da fila.")
             else if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (matches.isEmpty()) Empty("Nenhum resultado na fila.")
             else if (query.isNotBlank()) Text(
@@ -444,7 +466,7 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
         items(matches) { (index, item) ->
             var menu by remember(index, item.id, state.queue) { mutableStateOf(false) }
             ListItem(
-                headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                content = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(item.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingContent = { Cover(item.art, Modifier.size(40.dp), item.title) },
                 trailingContent = {
@@ -538,12 +560,12 @@ private fun LyricStage(state: PlayerState, model: MusicModel, close: () -> Unit)
                 DropdownMenu(menu,{menu=false}) {
                     DropdownMenuItem({Text("Karaokê animado")},{
                         animated = !animated
-                        prefs.edit().putBoolean("motion",animated).apply()
+                        prefs.edit { putBoolean("motion",animated) }
                         menu=false
                     },trailingIcon={Switch(animated,null)})
                     DropdownMenuItem({Text("Rolagem suave")},{
                         smooth=!smooth
-                        prefs.edit().putBoolean("smooth-scroll",smooth).apply()
+                        prefs.edit { putBoolean("smooth-scroll",smooth) }
                         menu=false
                     },enabled=animated,trailingIcon={Switch(animated && smooth,null,enabled=animated)})
                     DropdownMenuItem({Text("Ajustar sincronia")},{adjust=!adjust;menu=false},enabled=lines.isNotEmpty())
@@ -567,7 +589,7 @@ private fun LyricStage(state: PlayerState, model: MusicModel, close: () -> Unit)
                     Text("Sincronia desta música · ${shift} ms",style=MaterialTheme.typography.labelLarge)
                     fun change(ms:Int){
                         shift=ms.coerceIn(-10000,10000)
-                        prefs.edit().putInt(delayKey,shift).apply()
+                        prefs.edit { putInt(delayKey,shift) }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                         TextButton({change(shift-250)}){Text("Atrasar")}
