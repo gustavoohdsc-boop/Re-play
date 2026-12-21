@@ -1,0 +1,98 @@
+name: Testar biblioteca no emulador
+on:
+  push:
+    branches: ['qa/library-emulator']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Compilar para emulador
+        run: |
+          sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+          bash gradlew -PtargetAbi=x86_64 :app:assembleDebug --no-daemon
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Preparar teste de navegação
+        run: |
+          mkdir -p qa-results
+          cat > /tmp/library_smoke.py <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          def adb(*args):
+              return subprocess.check_output(["adb", *args])
+          def dump():
+              adb("shell", "uiautomator", "dump", "/sdcard/library-qa.xml")
+              return ET.fromstring(adb("shell", "cat", "/sdcard/library-qa.xml"))
+          def find(pattern, timeout=40):
+              end = time.time() + timeout
+              while time.time() < end:
+                  try:
+                      for node in dump().iter("node"):
+                          if re.search(pattern, node.get("text", "")):
+                              return node
+                  except (ET.ParseError, subprocess.CalledProcessError):
+                      pass
+                  time.sleep(1)
+              raise AssertionError("Texto ausente: " + pattern)
+          def bounds(node):
+              return [int(n) for n in re.findall(r"\d+", node.get("bounds",""))]
+          def tap(pattern):
+              x1,y1,x2,y2 = bounds(find(pattern))
+              adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+              time.sleep(1.5)
+          def capture(name):
+              Path("qa-results", name + ".png").write_bytes(adb("exec-out","screencap","-p"))
+              Path("qa-results", name + ".xml").write_bytes(ET.tostring(dump()))
+          adb("shell","wm","size","1080x2400")
+          adb("shell","wm","density","420")
+          adb("install","-g","app/build/outputs/apk/debug/app-debug.apk")
+          adb("shell","am","start","-n","com.redento/.MainActivity")
+          tap("^Biblioteca$")
+          tap("^Playlists ")
+          find("^Suas playlists$")
+          capture("01-playlists")
+          tap("^Baixadas ")
+          find("Abra o menu de uma faixa")
+          capture("02-baixadas")
+          tap("^Curtidas ")
+          find("Nenhuma curtida")
+          capture("03-curtidas")
+          tap("^Artistas ")
+          find("Nenhum artista seguido")
+          capture("04-artistas")
+          x1,y1,x2,y2 = bounds(find("^Artistas "))
+          y = (y1+y2)//2
+          adb("shell","input","swipe","950",str(y),"140",str(y),"400")
+          tap("^Histórico ")
+          capture("05-historico")
+          print("Todas as cinco categorias acessíveis.")
+          PY
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 /tmp/library_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biblioteca-emulador
+          path: qa-results/
+          if-no-files-found: ignore
+          retention-days: 7
