@@ -23,6 +23,8 @@ import androidx.work.WorkInfo
 import com.redento.R
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -863,7 +865,14 @@ private fun LibraryScreen(model: MusicModel, open: (MusicCollection, String) -> 
     val downloads by model.downloads.collectAsStateWithLifecycle()
     val transfers by model.transfers.collectAsStateWithLifecycle()
     val until by model.downloadPauseUntil.collectAsStateWithLifecycle()
-    val categories = listOf("Baixadas", "Curtidas", "Playlists", "Artistas", "Histórico")
+    // Keep the page IDs unchanged; only the display order follows the library design.
+    val categories = listOf(
+        2 to "Playlists ${lists.size}",
+        0 to "Baixadas ${downloads.size}",
+        1 to "Curtidas ${likes.size}",
+        3 to "Artistas ${follows.size}",
+        4 to "Histórico $historySize"
+    )
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var kind by rememberSaveable { mutableStateOf(OfflineKind.ALL) }
     var shortest by rememberSaveable { mutableStateOf(false) }
@@ -880,6 +889,7 @@ private fun LibraryScreen(model: MusicModel, open: (MusicCollection, String) -> 
     }
     Column {
         PageHeader("Biblioteca", trailing = { TextButton(server) { Text("Servidor") } })
+        LibraryCategoryRail(categories, tab) { tab = it }
         PlaylistActions(model)
         if (tab == 0 && downloads.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp),
@@ -899,7 +909,6 @@ private fun LibraryScreen(model: MusicModel, open: (MusicCollection, String) -> 
                 }
             }
         }
-        FilterRail(categories.mapIndexed { i, name -> "$name  ${listOf(downloads.size,likes.size,lists.size,follows.size,historySize)[i]}" }, tab) { tab = it }
         if (tab == 0 && downloads.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -987,6 +996,55 @@ private fun LibraryScreen(model: MusicModel, open: (MusicCollection, String) -> 
     }
 }
 
+
+// Library-specific filter buttons: compact, outlined, and scrollable at narrow widths
+// or large accessibility font sizes. Other screens retain their existing FilterRail.
+@Composable
+private fun LibraryCategoryRail(categories: List<Pair<Int, String>>, active: Int, select: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        categories.forEach { (page, label) ->
+            val selected = active == page
+            Surface(
+                selected = selected,
+                onClick = { select(page) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) colors.primary else colors.surface,
+                contentColor = if (selected) colors.onPrimary else colors.onSurface,
+                border = if (selected) null else BorderStroke(1.dp, colors.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selected) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun TransferRow(job: WorkInfo, model: MusicModel) {
