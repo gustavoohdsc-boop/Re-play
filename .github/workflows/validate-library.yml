@@ -16,9 +16,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
       - name: Instalar SDK e ferramentas do projeto
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
       - name: Testes, lint, compilação e assinatura de depuração
         run: bash gradlew -PtargetAbi=arm64-v8a :app:diagnostico --no-daemon
