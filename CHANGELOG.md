@@ -1,5 +1,35 @@
 # Histórico de versões
 
+## Próxima versão
+
+### Visual
+
+- **Rosa, azul-céu e laranja.** O rosa de cerejeira marca o que está ativo, tocando ou curtido. O azul fica com as informações de apoio e o laranja aparece pouco. O modo escuro usa fundo quase preto. A letra sincronizada, os gêneros e a retrospectiva seguem a mesma paleta.
+- **Telas mais diretas.** Saíram a foto de abertura, os degradês decorativos, os discos de enfeite e os cartões dentro de cartões. As capas ocupam esse espaço. Títulos em Archivo, alinhados com o conteúdo.
+- **Ícone adaptável**, com versão monocromática para os ícones temáticos do Android 13 ou superior.
+
+### Novidades
+
+- Renomeie playlists criadas no app e crie uma nova direto do menu da música.
+- Ordene uma playlist por título, artista ou duração sem alterar a ordem salva.
+- Toque ou embaralhe todas as Curtidas e Baixadas de uma vez.
+- Desfaça a remoção de uma música da playlist.
+- Curta a música atual pelo mini-player.
+- Os gêneros da Busca mostram a capa de uma música que você ouviu ou curtiu naquele estilo.
+- Apague o histórico de buscas. Toque na capa do player para alternar entre vinil e capa.
+
+### Correções
+
+- Backups com um mix pessoal curtido voltaram a ser aceitos na restauração.
+- As curtidas mais recentes aparecem primeiro, e a ordem é mantida ao restaurar um backup.
+- O cartão do Início mostra pausa quando a música dele está tocando, e a faixa atual ganha destaque nos Recentes.
+- O app avisa quando a música já está na playlist, em vez de dizer que foi adicionada.
+- Arrastar uma música na fila agora move a linha na tela e respeita a altura real de cada item.
+- Os atalhos do player não ficam mais cortados em telas baixas.
+- O tema escolhido vale desde a abertura, sem piscar.
+- As playlists não mostram mais “0 músicas” enquanto carregam.
+- A prévia da retrospectiva por gênero é igual à imagem compartilhada.
+
 ## [2.2.7](https://github.com/gustavoohdsc-boop/Re-play/releases/tag/v2.2.7) · 19 de dezembro de 2026
 
 ### Novidades

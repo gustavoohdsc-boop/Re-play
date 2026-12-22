@@ -7,3 +7,5 @@ https://github.com/mozilla/rhino/releases/tag/Rhino1_8_1_Release
 ytmusicapi 1.12.4, MIT
 https://github.com/sigma67/ytmusicapi
 As licenças das dependências Python acompanham os pacotes no arquivo ytmusicapi.zip.
+Archivo, SIL Open Font License 1.1 (Archivo-OFL.txt)
+https://github.com/Omnibus-Type/Archivo

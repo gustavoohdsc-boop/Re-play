@@ -80,7 +80,7 @@ class MusicModel @Inject constructor(
     fun setOriginalAudio(value: Boolean) = action { settings.setOriginalAudio(value) }
     fun setUnmetered(value: Boolean) = action { settings.setUnmetered(value) }
     fun extension(track: Track) = audio.local(track)?.extension ?: "m4a"
-    val theme = settings.theme.state("Dinâmico")
+    val theme = settings.theme.state(settings.lastTheme)
     val engines = catalog.engines
     val searchInput = MutableStateFlow(SearchInput())
     private val retry = MutableStateFlow(0)
@@ -140,7 +140,7 @@ class MusicModel @Inject constructor(
     fun retryDownload(info: androidx.work.WorkInfo) = retryFailed(listOf(info))
     fun retryFailed(rows: List<androidx.work.WorkInfo>) = action {
         val count = audio.retry(rows)
-        message.emit(if (count > 0) "$count faixa(s) reenviadas à fila." else "Nenhuma faixa nova para reenviar. Confira as baixadas e a fila.")
+        message.emit(if (count > 0) counted(count, "faixa voltou", "faixas voltaram") + " para a fila." else "Nenhuma faixa nova para reenviar. Confira as baixadas e a fila.")
     }
     fun download(track: Track) = action {
         val added = audio.enqueue(track)
@@ -337,6 +337,8 @@ class MusicModel @Inject constructor(
         if (text.isNotEmpty()) action { library.remember(text) }
     }
 
+    fun clearSearches() { action { library.clearSearches() } }
+
     fun like(track: Track) = action { library.like(track) }
     fun favorite(collection: MusicCollection, source: String) = action { library.favorite(collection, source) }
     fun follow(collection: MusicCollection) = action {
@@ -393,7 +395,7 @@ class MusicModel @Inject constructor(
     }
     fun sendToServer(link: String) = action {
         val count = downtify.submit(link)
-        message.emit(if (count == 0) "As faixas já estão no servidor." else "$count faixa(s) enviada(s) à fila do servidor.")
+        message.emit(if (count == 0) "As faixas já estão no servidor." else counted(count, "faixa enviada", "faixas enviadas") + " ao servidor.")
     }
     val importedPlaylist = MutableSharedFlow<MusicCollection>()
     fun importSpotifyFromServer(id: String, download: Boolean) = importBatch(download, open = true) { downtify.spotifyPlaylist(id) }
@@ -421,7 +423,7 @@ class MusicModel @Inject constructor(
                 if (download) audio.downloadPlaylist(id)
                 val count = details.tracks.size
                 val suffix = if (download) " Downloads solicitados." else ""
-                message.emit("Playlist salva com $count faixa(s).$suffix")
+                message.emit("Playlist salva com ${songCount(count)}.$suffix")
             } finally { importing.value = false }
         }
     }
@@ -429,15 +431,29 @@ class MusicModel @Inject constructor(
         Details(MusicCollection(listId, Kind.PLAYLIST, name, ""), tracks)
     }
     fun batchLocal(id: String) = action { audio.downloadPlaylist(id); message.emit("Downloads solicitados.") }
-    fun newList(name: String) = action {
+    class Undo(val text: String, val revert: () -> Unit)
+    val undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+    fun newList(name: String, first: Track? = null) = action {
         val title = name.trim()
-        if (title.isNotEmpty()) library.newPlaylist(title)
+        if (title.isEmpty()) return@action
+        val id = library.newPlaylist(title)
+        if (first != null) {
+            library.addToPlaylist(id, first)
+            message.tryEmit("Faixa adicionada a “$title”.")
+        }
+    }
+    fun renameList(id: String, name: String, done: () -> Unit) = action {
+        val title = name.trim()
+        if (title.isNotEmpty()) { library.renamePlaylist(id, title); done() }
     }
     fun addToList(id: String, track: Track) = action {
-        library.addToPlaylist(id, track)
-        message.tryEmit("Faixa adicionada à playlist.")
+        val added = library.addToPlaylist(id, track)
+        message.tryEmit(if (added) "Faixa adicionada à playlist." else "Essa faixa já está na playlist.")
     }
-    fun removeFromList(id: String, track: Track) = action { library.removeFromPlaylist(id, track) }
+    fun removeFromList(id: String, track: Track) = action {
+        val member = library.removeFromPlaylist(id, track) ?: return@action
+        undo.emit(Undo("Faixa removida da playlist.") { action { library.restoreMember(member) } })
+    }
     fun deleteList(id: String) = action { library.deletePlaylist(id) }
     fun setTheme(value: String) = action { settings.theme(value) }
     fun clearCache(clearImages: suspend () -> Unit) = action {

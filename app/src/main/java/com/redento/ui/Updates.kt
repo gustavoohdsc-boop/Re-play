@@ -40,7 +40,7 @@ internal fun AppUpdates() {
     var message by remember { mutableStateOf<String?>(null) }
     ListItem(
         content = { Text("Verificar atualizações") },
-        supportingContent = { Text(if (checking) "Consultando o GitHub…" else "Re-play $installed · Toque para consultar o GitHub") },
+        supportingContent = { Text(if (checking) "Consultando o GitHub…" else "Versão instalada: $installed") },
         modifier = Modifier.clickable(enabled = !checking) {
             checking = true
             scope.launch {
@@ -48,7 +48,7 @@ internal fun AppUpdates() {
                     val tag = latestTag()
                     message = if (newerRelease(installed, tag))
                         "Nova versão disponível ($tag). Baixe o APK para seu aparelho e toque em Atualizar, sem desinstalar o Re-play."
-                    else "Você já usa a versão mais recente disponível para este canal."
+                    else "Você já usa a versão mais recente."
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {

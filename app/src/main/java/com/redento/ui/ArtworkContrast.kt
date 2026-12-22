@@ -24,12 +24,12 @@ internal fun readableSurface(tint: Color, surface: Color, primaryText: Color, se
 }
 
 internal data class VersePalette(val base:Color,val sung:List<Color>,val waiting:Color,val previous:Color,val upcoming:Color)
-internal val nightVerse=VersePalette(Color(0xFF130F17),
-    listOf(Color(0xFF53F7FF),Color(0xFFFFD8E7),Color(0xFFFF91BA)),
-    Color(0xFFF5FAFF),Color(0xFFB5C1CC),Color(0xFFDCE6EF))
-internal val dayVerse=VersePalette(Color(0xFFFFF8FB),
-    listOf(Color(0xFF00616E),Color(0xFF39358A),Color(0xFF982155)),
-    Color(0xFF172432),Color(0xFF556574),Color(0xFF334452))
+internal val nightVerse=VersePalette(Color(0xFF100D0E),
+    listOf(Color(0xFFFE96AF),Color(0xFFFFD8E4),Color(0xFF5FD4FD)),
+    Color(0xFFFFF5F7),Color(0xFFC4B2B8),Color(0xFFE8DADF))
+internal val dayVerse=VersePalette(Color(0xFFFFF9FB),
+    listOf(Color(0xFFB3265A),Color(0xFF7D2742),Color(0xFF00658A)),
+    Color(0xFF23151B),Color(0xFF66484F),Color(0xFF4A3038))
 internal fun verseScroll(motion:Boolean,smooth:Boolean,follow:Boolean):Boolean = motion && smooth && follow
 
 // Score visible pigments. Thin black bars and tiny saturated logos should not tint the player.

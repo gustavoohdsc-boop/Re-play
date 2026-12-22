@@ -21,9 +21,9 @@ internal fun AiSettings(model: MusicModel) {
     val enabled by ai.enabled.collectAsStateWithLifecycle()
     val status by ai.status.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf(false) }
-    ListItem(content = { Text("Seleção diária com IA", fontWeight = FontWeight.Bold) },
+    ListItem(content = { Text("Seleção diária com IA") },
         supportingContent = { Text(if (enabled) ai.provider.label + " · " + status else "Configurar provedor e chave") },
-        leadingContent = { Glyph(R.drawable.ic_sound, null) }, trailingContent = { Glyph(R.drawable.ic_next,null) },
+        trailingContent = { Glyph(R.drawable.ic_next,null) },
         modifier = Modifier.clickable { dialog = true })
     if (dialog) {
         val scope = rememberCoroutineScope()
@@ -46,9 +46,9 @@ internal fun AiSettings(model: MusicModel) {
                 Text("Uma vez por dia, o Re-play usa suas curtidas e as últimas 4 semanas de escuta para montar uma playlist de até 15 músicas.")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AiProvider.entries.forEach { option ->
-                        FilterChip(option == service, { if (option != service) {
-                            service = option; name = option.model
-                        } }, { Text(option.label) }, enabled = !busy)
+                        FilterOption(option.label, option == service) {
+                            if (!busy && option != service) { service = option; name = option.model }
+                        }
                     }
                 }
                 if (service == AiProvider.NVIDIA) {
@@ -66,7 +66,7 @@ internal fun AiSettings(model: MusicModel) {
                 if (error) Text("Não foi possível salvar. Confira a configuração.",color=MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
-            Button({ save(false) }, enabled = !busy && name.isNotBlank() && secret.text.isNotBlank()) {
+            PinkButton({ save(false) }, enabled = !busy && name.isNotBlank() && secret.text.isNotBlank()) {
                 Text(if (enabled) "Atualizar" else "Ativar")
             }
         }, dismissButton = { TextButton({ dialog=false },enabled=!busy) { Text("Cancelar") } })
@@ -83,20 +83,13 @@ internal fun AiShelf(model: MusicModel, open: (com.redento.domain.MusicCollectio
     val status by ai.status.collectAsStateWithLifecycle()
     val list = lists.find { it.id == id }
     val songs by remember(id) { model.members(id) }.collectAsStateWithLifecycle(emptyList())
-    val c = MaterialTheme.colorScheme
-    Surface(Modifier.padding(start=16.dp,end=16.dp,top=12.dp), shape=RoundedCornerShape(18.dp),color=c.surfaceContainerHigh) {
-        Row(Modifier.fillMaxWidth().clickable(enabled=list!=null) {
-            open(com.redento.domain.MusicCollection(id,com.redento.domain.Kind.PLAYLIST,list?.title.orEmpty(),""),"local")
-        }.padding(14.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-            if (songs.isNotEmpty()) Cover(songs.first().art, Modifier.size(64.dp),songs.first().title)
-            Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
-                Eyebrow("Seleção diária",c.secondary)
-                Text(list?.title ?: "Seu mix com IA",fontWeight=FontWeight.Bold)
-                Text(status,style=MaterialTheme.typography.bodySmall)
-            }
-            if (songs.isNotEmpty()) FilledIconButton({model.start(songs.first(),songs.drop(1))}) {
-                Glyph(R.drawable.ic_play,"Tocar seleção")
-            }
-        }
-    }
+    val title = list?.title ?: "Seleção diária"
+    ListItem(content = { Text(title) }, supportingContent = { Text(status) },
+        leadingContent = { Cover(songs.firstOrNull()?.art.orEmpty(), Modifier.size(56.dp), title) },
+        trailingContent = {
+            if (songs.isNotEmpty()) IconButton({ model.start(songs.first(), songs.drop(1)) }) { Glyph(R.drawable.ic_play, "Tocar seleção") }
+        },
+        modifier = Modifier.padding(top = 12.dp).clickable(enabled = list != null) {
+            open(com.redento.domain.MusicCollection(id, com.redento.domain.Kind.PLAYLIST, title, ""), "local")
+        })
 }

@@ -60,3 +60,15 @@ internal fun artistSeeds(name: String, history: List<Listening>, likes: List<Tra
     (history.asSequence().filter { it.ms >= 30_000 }.map { it.track } + likes.asSequence())
         .filter { !it.isEpisode && artistName(it.artist).equals(name, true) }
         .distinctBy { it.id }.take(20).toList()
+
+/** The cover of the first track found for each genre, keyed by lowercase name. No cover appears under two genres. */
+internal fun genreSleeves(tracks: List<Track>): Map<String, String> {
+    val sleeves = linkedMapOf<String, String>()
+    val used = hashSetOf<String>()
+    for (track in tracks) {
+        if (track.isEpisode || track.art.isBlank()) continue
+        val genre = musicGenre(track.genre).lowercase()
+        if (genre.isNotBlank() && genre !in sleeves && used.add(track.art)) sleeves[genre] = track.art
+    }
+    return sleeves
+}

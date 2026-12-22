@@ -111,7 +111,7 @@ internal fun PlaylistActions(model: MusicModel) {
             catch (_: Exception) { report() }
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ model.importLink.value = "" }, enabled = !importing) { Text("Importar playlist") }
         OutlinedButton({
@@ -124,7 +124,7 @@ internal fun PlaylistActions(model: MusicModel) {
             }.addOnFailureListener(activity) { report() }
         }, enabled = !importing) { Text("Playlists do Google") }
     }
-    if (importing) Text("Lendo a playlist…", Modifier.padding(horizontal = 20.dp))
+    if (importing) Text("Lendo a playlist…", Modifier.padding(horizontal = 16.dp))
     lists?.let { current ->
         var download by rememberSaveable { mutableStateOf(false) }
         AlertDialog(onDismissRequest = model::closeGoogle, title = { Text("Escolha uma playlist") },

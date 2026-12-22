@@ -68,8 +68,7 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Glyph(R.drawable.ic_next, "Voltar", Modifier.rotate(180f)) }
-            Text("Retrospectiva", Modifier.weight(1f), fontWeight = FontWeight.Black,
-                style = MaterialTheme.typography.titleLarge)
+            Text("Retrospectiva", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             IconButton({ year-- }, enabled = year > earliest) { Glyph(R.drawable.ic_next, "Ano anterior", Modifier.rotate(180f)) }
             Text(year.toString(), fontWeight = FontWeight.Bold)
             IconButton({ year++ }, enabled = year < today.year) { Glyph(R.drawable.ic_next, "Ano seguinte") }
@@ -113,21 +112,6 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
                                         drawContent()
                                         if (reveal != null && reveal.value < 1f) revealStory(card, reveal.value)
                                     }, contentScale = ContentScale.Fit)
-                                if (pager.currentPage == i) {
-                                    Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.35f).fillMaxHeight(.119f)
-                                        .background(androidx.compose.ui.graphics.Color(0xff091923)), contentAlignment = Alignment.Center) {
-                                        MotionArt(card.motion, Modifier.fillMaxSize(.9f), petal)
-                                    }
-                                    if (card.style == PosterStyle.GENRE) {
-                                        Box(Modifier.fillMaxWidth().fillMaxHeight(.70f), contentAlignment = Alignment.BottomCenter) {
-                                            Box(Modifier.fillMaxWidth(.91f).aspectRatio(1.05f)
-                                                .background(ink, RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
-                                                MotionArt(card.motion, Modifier.fillMaxSize(.90f),
-                                                    androidx.compose.ui.graphics.Color(card.motion.tint))
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -137,7 +121,7 @@ internal fun RecapScreen(model: MusicModel, initialPodcasts: Boolean, back: () -
                             Glyph(R.drawable.ic_next, "Cartão anterior", Modifier.rotate(180f))
                         }
                         var saving by remember { mutableStateOf(false) }
-                        Button({
+                        PinkButton({
                             if (preview is Load.Ready && !saving) {
                                 saving = true
                                 scope.launch {
@@ -182,7 +166,11 @@ private suspend fun posterBitmap(context: Context, year: Int, story: Story): Bit
                 bmp?.let { url to it }
             }
         }.awaitAll().filterNotNull().toMap()
-    withContext(Dispatchers.Default) { Poster(year, story).render(images) }
+    withContext(Dispatchers.Default) { 
+        val headline = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.archivo_extrabold)
+            ?: android.graphics.Typeface.DEFAULT_BOLD
+        Poster(year, story, headline).render(images)
+    }
 }
 
 private suspend fun shareCard(context: Context, year: Int, bitmap: Bitmap) {
@@ -235,6 +223,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.revealStory(story: 
             drawRect(if (i % 2 == 0) ink else petal,
                 Offset((210f + 165f*i)*unit, 524f*unit), Size(165f*unit, height))
         }
-        PosterStyle.GENRE -> Unit // live genre animation occupies this area
+        PosterStyle.GENRE -> Unit // the bars need no transition
     }
 }

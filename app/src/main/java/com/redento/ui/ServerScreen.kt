@@ -67,14 +67,14 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
         item { PageHeader("Downtify", back) }
         if (account == null) {
             item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Pareie seu servidor para ouvir a biblioteca e baixar músicas por link.")
                     OutlinedTextField(address, { address = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Endereço do servidor") },
                         supportingText = { Text(if (address.trim().startsWith("http://")) "HTTP envia o código pela rede local. Use em uma rede de confiança." else "Endereço HTTPS ou IP local com porta") })
                     OutlinedTextField(code, { code = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Código de pareamento") }, supportingText = { Text("No Downtify, abra Configurações → Apps → Parear celular.") })
-                    Button({
+                    PinkButton({
                         if (android.os.Build.VERSION.SDK_INT >= 37 &&
                             context.checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                             localNetwork.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
@@ -85,15 +85,15 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
             }
         } else {
             item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(account!!.user, style = MaterialTheme.typography.titleLarge)
                     Text(account!!.address, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("Link de faixa, álbum ou playlist") }, supportingText = { Text("Spotify, Deezer, SoundCloud ou YouTube Music") })
-                    Button({ run {
+                    PinkButton({ run {
                         val count = source.submit(input)
                         input = ""; tab = 1; revision++
-                        if (count == 0) "As faixas já estão no servidor." else "$count faixa(s) enviada(s) à fila do servidor."
+                        if (count == 0) "As faixas já estão no servidor." else com.redento.domain.counted(count, "faixa enviada", "faixas enviadas") + " ao servidor."
                     } }, enabled = !busy && input.isNotBlank()) { Text("Baixar no servidor") }
                 }
             }
@@ -110,14 +110,14 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                 if (account != null) TextButton({ source.disconnect(); notice = "Celular desconectado." }) { Text("Desconectar") }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (notice.isNotBlank()) Text(notice, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            if (notice.isNotBlank()) Text(notice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
         }
         if (account != null) {
             item {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(tab == 0, { tab = 0 }, { Text("Biblioteca") })
-                    FilterChip(tab == 2, { tab = 2; selected = null }, { Text("Playlists") })
-                    FilterChip(tab == 1, { tab = 1 }, { Text("Fila do servidor") })
+                    FilterOption("Biblioteca", tab == 0) { tab = 0 }
+                    FilterOption("Playlists", tab == 2) { tab = 2; selected = null }
+                    FilterOption("Fila do servidor", tab == 1) { tab = 1 }
                     TextButton({ revision++ }) { Text("Atualizar") }
                 }
             }
@@ -137,7 +137,7 @@ internal fun ServerScreen(model: MusicModel, back: () -> Unit) {
                     if (current == null) {
                         if (listState.value.isEmpty()) item { Empty("Nenhuma playlist no servidor.") }
                         items(listState.value) { playlist ->
-                            ListItem(content = { Text(playlist.name) }, supportingContent = { Text("${playlist.ids.size} faixas") },
+                            ListItem(content = { Text(playlist.name) }, supportingContent = { Text(com.redento.domain.songCount(playlist.ids.size)) },
                                 modifier = Modifier.clickable { selected = playlist.name })
                         }
                     } else {

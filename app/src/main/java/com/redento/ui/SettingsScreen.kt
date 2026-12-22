@@ -72,17 +72,17 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
 
     LazyColumn {
         item { PageHeader("Perfil")
-            CollectionBanner(model) }
+            CollectionSummary(model) }
 
         item { Section("Aparência") }
         if (theme == "Rosa") item {
             Text("O tema Rosa acompanha o modo claro ou escuro do aparelho.",
-                Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("Claro", "Escuro", "Rosa", "Dinâmico", "OLED") + if (android.os.Build.VERSION.SDK_INT >= 31) listOf("Material You") else emptyList()).forEach { value ->
-                    FilterChip(theme == value, { model.setTheme(value) }, { Text(if (value == "Dinâmico") "Sistema" else value) })
+                    FilterOption(if (value == "Dinâmico") "Sistema" else value, theme == value) { model.setTheme(value) }
                 }
             }
         }
@@ -98,6 +98,10 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
         item { Section("Descoberta e áudio") }
         item { AiSettings(model) }
         item { EngineSettings(model) }
+        item {
+            ListItem(content = { Text("Atualizar yt-dlp") }, supportingContent = { Text("Tente isto se as músicas pararem de abrir.") },
+                modifier = Modifier.clickable { model.updateExtractor() })
+        }
         item { Section("Reprodução") }
         item { SoundSettings(model) }
         item {
@@ -110,16 +114,15 @@ internal fun SettingsScreen(model: MusicModel, server: () -> Unit, about: () -> 
             val playback by model.player.collectAsStateWithLifecycle()
             var show by remember { mutableStateOf(false) }
             Box {
-                ListItem(content = { Text("Velocidade") }, trailingContent = { Text("${playback.speed}×") },
+                ListItem(content = { Text("Velocidade") }, trailingContent = { Text(com.redento.domain.speedLabel(playback.speed)) },
                     modifier = Modifier.clickable { show = true })
                 DropdownMenu(show, { show = false }) {
                     listOf(.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
-                        DropdownMenuItem({ Text("${value}×") }, { model.transport.speed(value); show = false })
+                        DropdownMenuItem({ Text(com.redento.domain.speedLabel(value)) }, { model.transport.speed(value); show = false })
                     }
                 }
             }
         }
-        item { TextButton({ model.updateExtractor() }, Modifier.padding(horizontal = 16.dp)) { Text("Atualizar yt-dlp") } }
         item { Section("Downloads") }
         item {
             val unmetered by model.unmetered.collectAsStateWithLifecycle()
@@ -207,7 +210,7 @@ private fun EngineSettings(model: MusicModel) {
     val notice by engines.notice.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     ListItem(content ={Text("Fontes de música")},
-        supportingContent={Text("Busca · ${search.label}   /   Áudio · ${audio.label}")},
+        supportingContent={Text("Busca: ${search.label}. Áudio: ${audio.label}.")},
         trailingContent={Glyph(com.redento.R.drawable.ic_next,null)},
         modifier=Modifier.clickable { expanded=true })
     if(!expanded) return
@@ -226,12 +229,12 @@ private fun EngineSettings(model: MusicModel) {
                     Text(history.ifBlank { "O histórico aparece após a primeira consulta." },style=MaterialTheme.typography.bodySmall)
                 } else {
                     if(!searching) {
-                        Eyebrow("Qualidade online")
+                        GroupLabel("Qualidade online")
                         FilterRail(Quality.entries.map { it.label },quality.ordinal){ engines.quality(Quality.entries[it]) }
                         Text("Preferência de bitrate conforme disponibilidade. O cache de áudio usa até 128 MB.",style=MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(12.dp))
-                    Eyebrow("Fonte preferida")
+                    GroupLabel("Fonte preferida")
                     Engine.entries.filter { searching || it.audioSupported }.forEach { mode ->
                         Row(Modifier.fillMaxWidth().selectable(selected==mode,
                             role=androidx.compose.ui.semantics.Role.RadioButton,

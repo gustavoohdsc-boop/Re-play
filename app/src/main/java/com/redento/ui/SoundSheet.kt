@@ -26,9 +26,8 @@ private val frequencyLabels = listOf("80 Hz", "250 Hz", "1 kHz", "3,5 kHz", "10 
 private fun BandGraph(profile: SoundProfile) {
     val colors = MaterialTheme.colorScheme
     val accent = if (profile.enabled) colors.primary else colors.onSurfaceVariant
-    val end = if (profile.enabled) colors.secondary else accent
     Canvas(Modifier.fillMaxWidth().height(90.dp)
-        .background(colors.surfaceContainerHigh, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        .background(colors.surfaceContainerHigh, tileShape).padding(14.dp)) {
         val center = size.height / 2
         val curve = Path()
         val step = size.width / profile.levels.lastIndex
@@ -42,10 +41,10 @@ private fun BandGraph(profile: SoundProfile) {
                 val middle = x - step / 2
                 curve.cubicTo(middle, previous, middle, y, x, y)
             }
-            drawCircle(if (i < 3) accent else end, 4.dp.toPx(), Offset(x, y))
+            drawCircle(accent, 4.dp.toPx(), Offset(x, y))
             previous = y
         }
-        drawPath(curve, Brush.horizontalGradient(listOf(accent, end)), style = Stroke(2.dp.toPx()))
+        drawPath(curve, accent, style = Stroke(2.dp.toPx()))
     }
 }
 
@@ -62,7 +61,7 @@ internal fun SoundSheet(model: MusicModel, dismiss: () -> Unit) {
             .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Equalizador", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Equalizador", style = MaterialTheme.typography.headlineSmall)
                     Text(if (profile.enabled) profile.preset else "Desligado", color = colors.primary)
                 }
                 Switch(profile.enabled, { model.adjustSound(profile.copy(enabled = it)) },
@@ -76,9 +75,9 @@ internal fun SoundSheet(model: MusicModel, dismiss: () -> Unit) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 soundPresets.forEach { (label, values) ->
-                    FilterChip(profile.enabled && profile.levels == values,
-                        { model.adjustSound(profile.copy(enabled = true, levels = values)) },
-                        { Text(label) }, shape = CircleShape)
+                    FilterOption(label, profile.enabled && profile.levels == values) {
+                        model.adjustSound(profile.copy(enabled = true, levels = values))
+                    }
                 }
             }
             profile.levels.forEachIndexed { i, db ->
@@ -111,7 +110,7 @@ internal fun SoundSheet(model: MusicModel, dismiss: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ model.adjustSound(SoundProfile()) }) { Text("Restaurar padrão") }
-                Button(dismiss) { Text("Concluir") }
+                PinkButton(dismiss) { Text("Concluir") }
             }
         }
     }

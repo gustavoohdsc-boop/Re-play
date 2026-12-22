@@ -57,6 +57,6 @@ internal fun FindLyrics(track:Track, transport: Transport, close:()->Unit) {
                 }
             }
         }
-    },confirmButton={ Button({lookup()},enabled=query.isNotBlank() && results!=Load.Busy){Text("Buscar")} },
+    },confirmButton={ PinkButton({lookup()},enabled=query.isNotBlank() && results!=Load.Busy){Text("Buscar")} },
         dismissButton={ TextButton(close){Text("Fechar")} })
 }

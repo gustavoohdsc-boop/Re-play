@@ -53,17 +53,12 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                 EpisodeList(Show(chosen[0], chosen[1], chosen[2], chosen[3]), model)
             } else LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
-                    PodcastBanner("No seu tempo", when (offline.size) {
-                        0 -> "Procure um programa ou ouça offline."
-                        1 -> "1 episódio disponível offline"
-                        else -> "${offline.size} episódios disponíveis offline"
-                    })
                     OutlinedTextField(input, { input = it.take(100) },
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         placeholder = { Text("Buscar programas") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
-                        shape = CircleShape, trailingIcon = {
+                        shape = tileShape, trailingIcon = {
                             IconButton(::search) { Glyph(R.drawable.ic_search, "Buscar podcasts") }
                         })
                     if (submitted.isNotEmpty()) TextButton({
@@ -93,7 +88,12 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                             })
                     }
                 }
-                if (submitted.isBlank()) item { DailyMix(podcastMixCard(), emptyList(), mix) }
+                if (submitted.isBlank()) item {
+                    val card = podcastMixCard()
+                    ListItem(content = { Text(card.name) }, supportingContent = { Text(card.subtitle) },
+                        leadingContent = { Glyph(R.drawable.ic_shuffle, null) }, trailingContent = { Glyph(R.drawable.ic_next, null) },
+                        modifier = Modifier.clickable(onClick = mix))
+                }
                 if (submitted.isBlank() && offline.isNotEmpty()) {
                     item { Section("Episódios baixados") }
                     items(offline, key = { it.id }) { track ->
@@ -101,7 +101,7 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                     }
                 }
                 item {
-                    Section(if (submitted.isBlank()) "Para conhecer" else "Programas")
+                    Section(if (submitted.isBlank()) "Programas populares" else "Programas")
                     LoadContent(results, { retry++ }) {
                         if (it.isEmpty()) Empty("Nenhum programa encontrado.")
                     }
@@ -118,26 +118,12 @@ internal fun PodcastScreen(model: MusicModel, mix: () -> Unit, back: () -> Unit)
                         })
                 }
                 item {
-                    Text("Busca via Apple Podcasts · Áudio dos feeds RSS dos programas",
+                    Text("A busca usa o Apple Podcasts. O áudio vem do feed RSS de cada programa.",
                         Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PodcastBanner(title: String, detail: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        .background(ink, RoundedCornerShape(26.dp))
-        .padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = petal, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        }
-        MotionArt(MotionStyle.VOICE, Modifier.size(80.dp), petal, continuous = false)
     }
 }
 
@@ -160,7 +146,14 @@ private fun EpisodeList(show: Show, model: MusicModel) {
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            PodcastBanner(show.name, "Episódios recentes")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(show.art, Modifier.size(96.dp), show.name)
+                Column {
+                    Text(show.name, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(show.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             LoadContent(episodes, { retry++ }) {
                 if (it.isEmpty()) Empty("Este feed não oferece episódios com áudio HTTPS.")
             }
@@ -171,8 +164,8 @@ private fun EpisodeList(show: Show, model: MusicModel) {
                     singleLine = true, label = { Text("Buscar neste programa") })
                 Row(Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(onlySaved, { onlySaved = !onlySaved }, { Text("Baixados") })
-                    FilterChip(shortest, { shortest = !shortest }, { Text("Mais curtos") })
+                    FilterOption("Baixados", onlySaved) { onlySaved = !onlySaved }
+                    FilterOption("Mais curtos", shortest) { shortest = !shortest }
                     if (onlySaved || shortest || query.isNotEmpty()) TextButton({
                         query = ""; onlySaved = false; shortest = false
                     }) {

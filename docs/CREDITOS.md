@@ -12,6 +12,7 @@ O [arquivo de compilação](../app/build.gradle.kts) identifica as versões dire
 | FFmpeg | [Projeto e fontes](https://ffmpeg.org/download.html) · [integração Android](https://github.com/yausername/youtubedl-android) |
 | yt-dlp 2026.11.23 | [Código da revisão incorporada](https://github.com/yt-dlp/yt-dlp/tree/696c0673e9e06bf50514a11e6796644771ce330e) · arquivo Python em `app/src/main/res/raw/ytdlp` |
 | ytmusicapi 1.12.4 | [Projeto](https://github.com/sigma67/ytmusicapi) · MIT. O ZIP em `app/src/main/assets` contém os pacotes Python e seus avisos. |
+| Archivo | [Projeto](https://github.com/Omnibus-Type/Archivo) · SIL OFL 1.1. Licença em `app/src/main/assets/Archivo-OFL.txt`. |
 | AndroidX e Media3 | [AndroidX](https://android.googlesource.com/platform/frameworks/support/) · [Media3](https://github.com/androidx/media) |
 | Demais bibliotecas | [Kotlin](https://github.com/JetBrains/kotlin), [Coroutines](https://github.com/Kotlin/kotlinx.coroutines), [Coil](https://github.com/coil-kt/coil), [Dagger](https://github.com/google/dagger), [Moshi](https://github.com/square/moshi), [OkHttp](https://github.com/square/okhttp), [desugar](https://github.com/google/desugar_jdk_libs) e [Google Play Services](https://developers.google.com/android/guides/overview) |
 

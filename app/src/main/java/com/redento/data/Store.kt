@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 @Entity data class SavedTrack(@PrimaryKey val id: String, val json: String)
 data class HistoryGroup(val section:Int, val lastTime:Long, val hits:Int, val json:String)
@@ -62,7 +63,8 @@ internal fun newPlaylistMembers(id: String, tracks: List<Track>, existing: List<
 }
 
 @Dao interface MusicDao {
-    @Query("SELECT * FROM SavedTrack") fun likes(): Flow<List<SavedTrack>>
+    // Upserts keep the rowid, so it follows the order in which songs were liked.
+    @Query("SELECT * FROM SavedTrack ORDER BY rowid DESC") fun likes(): Flow<List<SavedTrack>>
     @Query("SELECT EXISTS(SELECT 1 FROM SavedTrack WHERE id=:id)") suspend fun isLiked(id: String): Boolean
     @Upsert suspend fun like(item: SavedTrack)
     @Query("DELETE FROM SavedTrack WHERE id = :id") suspend fun unlike(id: String)
@@ -97,10 +99,12 @@ internal fun newPlaylistMembers(id: String, tracks: List<Track>, existing: List<
     @Upsert suspend fun syncMembers(values: List<Member>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAll(values: List<Member>)
     @Query("SELECT * FROM Member") suspend fun membership(): List<Member>
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(value: Member)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(value: Member): Long
+    @Query("SELECT * FROM Member WHERE listId = :listId AND trackId = :trackId") suspend fun member(listId: String, trackId: String): Member?
     @Query("DELETE FROM Member WHERE listId = :listId AND trackId = :trackId") suspend fun remove(listId: String, trackId: String)
     @Query("SELECT * FROM SearchEntry ORDER BY timestamp DESC LIMIT 30") fun queries(): Flow<List<SearchEntry>>
     @Upsert suspend fun query(item: SearchEntry)
+    @Query("DELETE FROM SearchEntry") suspend fun clearQueries()
     @Query("DELETE FROM SearchEntry WHERE text IN (SELECT text FROM SearchEntry ORDER BY timestamp DESC LIMIT -1 OFFSET 30)") suspend fun pruneQueries()
     @Query("SELECT * FROM Video WHERE alias IN (:aliases) ORDER BY id IS NULL LIMIT 1") suspend fun video(aliases: List<String>): Video?
     @Query("SELECT * FROM Video") suspend fun videoMappings(): List<Video>
@@ -161,7 +165,12 @@ private val Context.preferences by preferencesDataStore("settings")
     private val silenceKey = androidx.datastore.preferences.core.booleanPreferencesKey("skipSilence")
     val skipSilence = store.data.map { it[silenceKey] ?: false }
     suspend fun setSkipSilence(value: Boolean) { store.edit { it[silenceKey] = value } }
-    val theme = store.data.map { it[themeKey] ?: "Dinâmico" }
+    // DataStore answers after the first frame. The mirror avoids opening with another theme's colours.
+    private val look = context.getSharedPreferences("player-look", Context.MODE_PRIVATE)
+    val lastTheme: String get() = look.getString("theme", null) ?: "Dinâmico"
+    val theme = store.data.map { it[themeKey] ?: "Dinâmico" }.onEach {
+        if (it != lastTheme) look.edit().putString("theme", it).apply()
+    }
     suspend fun theme(value: String) { store.edit { it[themeKey] = value } }
 }
 
@@ -291,16 +300,33 @@ internal class ListeningHistory(private val decode: (String) -> Track?) {
         if (dao.isFollowed(collection.id)) dao.unfollow(collection.id)
         else dao.follow(Follow(collection.id, collection.name, collection.art))
     }
-    suspend fun newPlaylist(title: String) = dao.list(UserList(java.util.UUID.randomUUID().toString(), title))
-    suspend fun addToPlaylist(id: String, track: Track) = db.withTransaction {
-        val last = dao.lastMemberTime(id) ?: -1L
-        dao.add(Member(id, track.id, maxOf(System.currentTimeMillis(), Math.incrementExact(last)), encode(track)))
+    suspend fun newPlaylist(title: String): String {
+        val id = java.util.UUID.randomUUID().toString()
+        dao.list(UserList(id, title))
+        return id
     }
-    suspend fun removeFromPlaylist(id: String, track: Track) = dao.remove(id, track.id)
+    suspend fun renamePlaylist(id: String, title: String) = db.withTransaction {
+        check(dao.list(id) != null) { "A playlist foi excluída." }
+        dao.list(UserList(id, title))
+    }
+    /** False when the track was already there. */
+    suspend fun addToPlaylist(id: String, track: Track): Boolean = db.withTransaction {
+        val last = dao.lastMemberTime(id) ?: -1L
+        dao.add(Member(id, track.id, maxOf(System.currentTimeMillis(), Math.incrementExact(last)), encode(track))) != -1L
+    }
+    /** Returns the removed row, which still holds its position in the list. */
+    suspend fun removeFromPlaylist(id: String, track: Track): Member? = db.withTransaction {
+        dao.member(id, track.id)?.also { dao.remove(id, track.id) }
+    }
+    suspend fun restoreMember(member: Member) = db.withTransaction {
+        check(dao.list(member.listId) != null) { "A playlist foi excluída." }
+        dao.add(member)
+    }
+    suspend fun clearSearches() = dao.clearQueries()
     suspend fun deletePlaylist(id: String) = dao.deleteList(id)
 
     suspend fun export(): String = db.withTransaction {
-        backups.toJson(Backup(1, settings.theme.first(), dao.likes().first(), dao.plays().first(),
+        backups.toJson(Backup(1, settings.theme.first(), dao.likes().first().asReversed(), dao.plays().first(),
             dao.follows().first(), dao.lists().first(), dao.membership(), dao.queries().first(),
             dao.favorites().first(), dao.videoMappings(), settings.episodePositions()))
     }
@@ -312,7 +338,7 @@ internal class ListeningHistory(private val decode: (String) -> Track?) {
         val now = System.currentTimeMillis()
         require(backup.plays.all { it.ms in 0..366L*86400000 && it.timestamp in 0..now }) { "Registro de escuta inválido." }
         val validKinds = Kind.entries.filter { it != Kind.TRACK }.map { it.name }
-        require(backup.favorites.all { it.kind in validKinds && it.source in listOf("catalog", "mix", "daily") }) {
+        require(backup.favorites.all { it.kind in validKinds && it.source in listOf("catalog", "mix", "daily", "personal") }) {
             "Coleção inválida no backup."
         }
         val aliases = Regex("(deezer:[0-9]+|isrc:[A-Z0-9-]+|spotify:track:[A-Za-z0-9]{22})")

@@ -36,8 +36,7 @@ internal fun queueSummary(queue: List<Track>): String {
     val episodes = queue.count { it.isEpisode }
     val count = when {
         episodes > 0 -> mediaCount(queue.size, episodes)
-        queue.size == 1 -> "1 faixa"
-        else -> "${queue.size} faixas"
+        else -> songCount(queue.size)
     }
     val seconds = queue.sumOf { it.seconds.coerceAtLeast(0).toLong() }
     if (seconds == 0L) return count
@@ -90,4 +89,10 @@ internal fun playlistPositions(tracks: List<Track>, query: String): List<Int>? {
     return tracks.indices.filter { i ->
         tracks[i].title.contains(text, true) || tracks[i].artist.contains(text, true)
     }
+}
+
+/** Row where a dragged item lands. Offset and row height use the same unit. */
+internal fun dropIndex(from: Int, offset: Float, rowHeight: Int, last: Int): Int {
+    if (rowHeight <= 0 || last < 0) return from
+    return (from + kotlin.math.round(offset / rowHeight).toInt()).coerceIn(0, last)
 }

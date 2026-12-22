@@ -30,6 +30,13 @@ import com.redento.domain.QueueSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.redento.domain.queueSummary
+import com.redento.domain.artistName
+import com.redento.domain.counted
+import com.redento.domain.dropIndex
+import com.redento.domain.speedLabel
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.selected
 import com.redento.domain.shareText
 import com.redento.domain.artistCard
 import com.redento.R
@@ -50,12 +57,17 @@ import androidx.compose.animation.core.*
 @Composable
 private fun PlayButton(state: PlayerState, model: MusicModel, large: Boolean) {
     val pause = state.canPause
-    FilledIconButton(onClick = model.transport::toggle, modifier = Modifier.size(if (large) 72.dp else 48.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = petal, contentColor = ink),
+    val colors = MaterialTheme.colorScheme
+    FilledIconButton(onClick = model.transport::toggle, modifier = Modifier.size(if (large) 68.dp else 48.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (large) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = if (large) colors.onPrimaryContainer else colors.onSurface),
         shape = CircleShape) {
-        if (state.buffering) CircularProgressIndicator(Modifier.size(if (large) 55.dp else 34.dp),color=LocalContentColor.current,strokeWidth=2.dp)
-        Icon(painterResource(if (pause) R.drawable.ic_pause else R.drawable.ic_play),
-            if (pause) "Pausar" else "Reproduzir", Modifier.size(if (large) 34.dp else 21.dp))
+        Box(contentAlignment = Alignment.Center) {
+            if (state.buffering) CircularProgressIndicator(Modifier.size(if (large) 52.dp else 36.dp),color=LocalContentColor.current,strokeWidth=2.dp)
+            Icon(painterResource(if (pause) R.drawable.ic_pause else R.drawable.ic_play),
+                if (pause) "Pausar" else "Reproduzir", Modifier.size(if (large) 32.dp else 24.dp))
+        }
     }
 }
 
@@ -63,11 +75,17 @@ private fun PlayButton(state: PlayerState, model: MusicModel, large: Boolean) {
 internal fun MiniPlayer(state: PlayerState, model: MusicModel, open: () -> Unit) {
     val track = state.track ?: return
     val time = model.transport.seconds.collectAsStateWithLifecycle()
+    val likes by model.likedIds.collectAsStateWithLifecycle()
+    val liked = track.id in likes
     var tone by artworkTone(track.art)
-    Surface(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).trackSwipe(track.id) { if (it < 0) model.transport.next() else model.transport.previous() }.clickable(onClick = open),
+    Surface(Modifier.fillMaxWidth().trackSwipe(track.id) { if (it < 0) model.transport.next() else model.transport.previous() }.clickable(onClick = open),
         color = artworkSurface(tone), contentColor = MaterialTheme.colorScheme.onSurface) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
+            LinearProgressIndicator(progress = { if (state.duration > 0) (time.value/state.duration).coerceIn(0f,1f) else 0f },
+                color=MaterialTheme.colorScheme.primary,trackColor=MaterialTheme.colorScheme.onSurface.copy(alpha=.14f),
+                strokeCap=androidx.compose.ui.graphics.StrokeCap.Butt,gapSize=0.dp,drawStopIndicator={},
+                modifier = Modifier.fillMaxWidth().height(2.dp))
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(track.art, Modifier.size(46.dp), track.title, onTone = { tone = it })
                 Crossfade(track,Modifier.weight(1f),tween(220),label="Faixa atual") { song ->
@@ -76,14 +94,15 @@ internal fun MiniPlayer(state: PlayerState, model: MusicModel, open: () -> Unit)
                         Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                     }
                 }
+                IconToggleButton(liked, { model.like(track) },
+                    colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = MaterialTheme.colorScheme.primary)) {
+                    Glyph(if (liked) R.drawable.ic_heart_full else R.drawable.ic_heart, if (liked) "Remover curtida" else "Curtir")
+                }
                 PlayButton(state, model, false)
                 if (track.isEpisode) TextButton({ model.transport.jump(30) }, contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.width(48.dp).semantics { contentDescription = "Avançar 30 segundos" }) { Text("+30") }
                 else IconButton(model.transport::next, enabled = state.nextTrack != null) { Glyph(R.drawable.ic_forward, "Próxima") }
             }
-            LinearProgressIndicator(progress = { if (state.duration > 0) (time.value/state.duration).coerceIn(0f,1f) else 0f },
-                color=MaterialTheme.colorScheme.secondary,trackColor=MaterialTheme.colorScheme.onSurface.copy(alpha=.14f),
-                modifier = Modifier.fillMaxWidth().height(3.dp))
         }
     }
 }
@@ -99,6 +118,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("player-look",0) }
     var vinyl by remember { mutableStateOf(prefs.getBoolean("vinyl",true)) }
+    fun flip() { vinyl = !vinyl; prefs.edit { putBoolean("vinyl", vinyl) } }
     var more by remember(track.id) { mutableStateOf(false) }
     var shareFrom by remember(track.id) { mutableLongStateOf(0L) }
     fun share(start: Long = 0) {
@@ -125,11 +145,9 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(back) { Glyph(R.drawable.ic_down, "Recolher player") }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (state.buffering) "Preparando áudio…" else if (state.playing) "Em reprodução" else "Em pausa",
-                        style = MaterialTheme.typography.labelLarge)
                     val sources by model.engines.sources.collectAsStateWithLifecycle()
-                    val source=sources[track.id] ?: if(track.id.startsWith("downtify:")) "Downtify" else ""
-                    if(source.isNotBlank() && !state.buffering) Text(source,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                    val source = sources[track.id] ?: if (track.id.startsWith("downtify:")) "Downtify" else ""
+                    Text(if (state.buffering) "Preparando áudio…" else source, style = MaterialTheme.typography.labelMedium)
                     if (sound.enabled || sound.normalize) Text(
                         listOfNotNull(sound.preset.takeIf { sound.enabled }, "Volume automático".takeIf { sound.normalize }).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -141,30 +159,26 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
             }
             val zoom by animateFloatAsState(if(state.playing) 1f else .95f,tween(350),label="Capa")
             Box(Modifier.size(artSize).graphicsLayer { scaleX=zoom;scaleY=zoom }
-                .trackSwipe(track.id) { if(it<0) model.transport.next() else model.transport.previous() },
+                .trackSwipe(track.id) { if(it<0) model.transport.next() else model.transport.previous() }
+                .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                    onClickLabel = if (vinyl) "Ver capa" else "Ver vinil", onClick = ::flip),
                 contentAlignment = Alignment.Center) {
                 Crossfade(vinyl,animationSpec=tween(280),label="Visual do player") { disc ->
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                         if (disc) RecordArt(Modifier.fillMaxSize().shadow(16.dp,CircleShape),petal,state.playing, continuous = true)
-                        val shape = if (disc) CircleShape else RoundedCornerShape(20.dp)
+                        val shape = if (disc) CircleShape else tileShape
                         Crossfade(track,Modifier.fillMaxSize(if(disc) .68f else 1f)
-                            .shadow(12.dp,shape).border(2.dp,colors.onSurface.copy(alpha=.18f),shape),
+                            .shadow(if (disc) 0.dp else 12.dp,shape),
                             tween(280),label="Troca de capa") { song ->
                             Cover(song.art,Modifier.fillMaxSize(),song.title,shape=shape,largeSong=song,
                                 onTone={ if(song.id==track.id) tone=it })
                         }
                     }
                 }
-                Surface(onClick={ vinyl=!vinyl; prefs.edit { putBoolean("vinyl",vinyl) } },
-                    modifier=Modifier.align(Alignment.BottomEnd).padding(6.dp),shape=CircleShape,
-                    color=ink.copy(alpha=.94f),contentColor=petal) {
-                    Text(if(vinyl) "Ver capa" else "Ver vinil",Modifier.padding(horizontal=14.dp,vertical=10.dp),
-                        style=MaterialTheme.typography.labelMedium)
-                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+                    Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.headlineSmall)
                     Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                 }
@@ -173,7 +187,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                 IconToggleButton(liked, {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     model.like(track)
-                },modifier=Modifier.graphicsLayer { scaleX=heart;scaleY=heart }, colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = colors.secondary)) {
+                },modifier=Modifier.graphicsLayer { scaleX=heart;scaleY=heart }, colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = colors.primary)) {
                     Glyph(if (liked) R.drawable.ic_heart_full else R.drawable.ic_heart, if (liked) "Remover curtida" else "Curtir")
                 }
                 Box {
@@ -181,7 +195,14 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                         shareFrom = model.transport.lyricPositionMs() / 1000
                         more = true
                     }) { Glyph(R.drawable.ic_more,"Mais opções") }
+                    val follows by model.follows.collectAsStateWithLifecycle()
                     DropdownMenu(more,{more=false}) {
+                        track.artistCard()?.let { artist ->
+                            val followed = follows.any { it.id == artist.id || artistName(it.name).equals(artistName(artist.name), true) }
+                            DropdownMenuItem({ Text((if (followed) "Deixar de seguir " else "Seguir ") + artist.name) },
+                                { more = false; model.follow(artist) })
+                        }
+                        DropdownMenuItem({ Text(if (vinyl) "Ver capa" else "Ver vinil") }, { more = false; flip() })
                         DropdownMenuItem({ Text(if (track.isEpisode) "Compartilhar episódio" else "Compartilhar música") }, { share() })
                         if (track.id.startsWith("yt:") && shareFrom > 0) {
                             DropdownMenuItem({ Text("Compartilhar a partir de ${clock(shareFrom.toFloat())}") },
@@ -195,7 +216,6 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                     }
                 }
             }
-            if (!compact) track.artistCard()?.let { artist -> FollowButton(model,artist) }
             key(track.id) { SeekBar(state.duration, model, track.isEpisode) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconToggleButton(state.shuffle, { model.transport.shuffle() }) { Glyph(R.drawable.ic_shuffle, "Embaralhar") }
@@ -213,8 +233,7 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                     }
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 10.dp)
-                .background(colors.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(vertical = 4.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 val columns = if (maxWidth < 296.dp * LocalDensity.current.fontScale) 2 else 4
                 Column {
                     repeat(4 / columns) { row ->
@@ -222,15 +241,15 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                             repeat(columns) { column ->
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     when (row * columns + column) {
-                                        0 -> PlayerShortcut("Fila", R.drawable.ic_queue, count = state.queue.size) { sheet = 0 }
+                                        0 -> PlayerShortcut(if (state.queue.isEmpty()) "Fila" else "Fila (${state.queue.size})", R.drawable.ic_queue) { sheet = 0 }
                                         1 -> PlayerShortcut("Som", R.drawable.ic_sound, sound.enabled || sound.normalize) { showSound = true }
                                         2 -> SleepShortcut(model.transport, track.isEpisode)
                                         else -> if (track.isEpisode) {
                                             var speeds by remember { mutableStateOf(false) }
-                                            PlayerShortcut("${state.speed}×", R.drawable.ic_play, state.speed != 1f) { speeds = true }
+                                            PlayerShortcut(speedLabel(state.speed), R.drawable.ic_play, state.speed != 1f) { speeds = true }
                                             DropdownMenu(speeds, { speeds = false }) {
                                                 listOf(.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
-                                                    DropdownMenuItem({ Text("$speed×") }, { model.transport.speed(speed); speeds = false })
+                                                    DropdownMenuItem({ Text(speedLabel(speed)) }, { model.transport.speed(speed); speeds = false })
                                                 }
                                             }
                                         } else PlayerShortcut("Letra", R.drawable.ic_lyrics) { sheet = 1 }
@@ -241,14 +260,13 @@ internal fun FullPlayer(state: PlayerState, model: MusicModel, back: () -> Unit)
                     }
                 }
             }
-            if (compact) track.artistCard()?.let { artist -> FollowButton(model,artist) }
             state.nextTrack?.takeUnless { state.repeatMode == 1 }?.let { next ->
-                Surface(onClick = model.transport::next, color = colors.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(onClick = model.transport::next, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = colors.onSurface) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Cover(next.art, Modifier.size(44.dp), next.title)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(if (state.shuffle) "A seguir · Aleatório" else "A seguir", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                            Text(next.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                            Text(if (state.shuffle) "A seguir, no aleatório" else "A seguir", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            Text(next.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Glyph(R.drawable.ic_forward, "Tocar próxima música")
                     }
@@ -305,21 +323,14 @@ private fun SleepShortcut(transport: Transport, episode: Boolean) {
 }
 
 @Composable
-private fun PlayerShortcut(label: String, icon: Int, active: Boolean = false, count: Int = 0, click: () -> Unit) {
-    val background = if (active) petal else androidx.compose.ui.graphics.Color.Transparent
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(background).clickable(onClick = click)
-        .sizeIn(minWidth = 56.dp, minHeight = 54.dp).padding(4.dp),
+private fun PlayerShortcut(label: String, icon: Int, active: Boolean = false, click: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.clip(tileShape).background(if (active) colors.onSurface.copy(alpha = .12f) else androidx.compose.ui.graphics.Color.Transparent)
+        .clickable(onClick = click).semantics { selected = active }
+        .sizeIn(minWidth = 56.dp, minHeight = 52.dp).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        CompositionLocalProvider(LocalContentColor provides if (active) ink else MaterialTheme.colorScheme.onSurface) {
-            if (count > 0) {
-                BadgedBox(badge = {
-                    Badge(containerColor = petal, contentColor = ink) {
-                        Text(if (count > 99) "99+" else count.toString())
-                    }
-                }) { Glyph(icon, null) }
-            } else Glyph(icon, null)
-            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-        }
+        Glyph(icon, null)
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
@@ -337,11 +348,11 @@ private fun SeekBar(duration: Float, model: MusicModel, episode: Boolean) {
         val slider = remember(total) { SliderState(progress, trackRange = 0f..total) }
         slider.value = progress
         Slider(slider, { seeking = it }, enabled = duration > 0,
-            thumb = { Box(Modifier.size(15.dp).background(MaterialTheme.colorScheme.secondary,CircleShape)) },
+            thumb = { Box(Modifier.size(14.dp).background(colors.primary,CircleShape)) },
             track = {
-                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.18f))) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha=.18f))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(progress / total)
-                        .background(Brush.horizontalGradient(listOf(colors.secondary, colors.primary))))
+                        .background(colors.primary))
                 }
             },
             onValueChangeFinished = {
@@ -349,7 +360,8 @@ private fun SeekBar(duration: Float, model: MusicModel, episode: Boolean) {
                 seeking = null
             },
             modifier = Modifier.semantics { contentDescription = if (episode) "Posição do episódio" else "Posição da música" })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        // Closes the empty half of the slider's 48 dp touch target.
+        Row(Modifier.fillMaxWidth().offset(y = (-10).dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(clock(position), style = MaterialTheme.typography.labelSmall)
             val right = when {
                 duration <= 0 -> "—"
@@ -359,12 +371,9 @@ private fun SeekBar(duration: Float, model: MusicModel, episode: Boolean) {
             Box(Modifier.clickable(enabled = duration > 0,
                 onClickLabel = if (remaining) "Mostrar duração total" else "Mostrar tempo restante",
                 onClick = model.transport::toggleRemaining)
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 6.dp),
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 contentAlignment = Alignment.CenterEnd) {
-                Text(right, style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSecondaryContainer,
-                    modifier = Modifier.background(colors.secondaryContainer, CircleShape)
-                        .padding(horizontal = 8.dp, vertical = 4.dp))
+                Text(right, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -406,6 +415,10 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
     )
     val list = rememberLazyListState()
     LaunchedEffect(query) { list.scrollToItem(0) }
+    // A queue change invalidates the indices, so it also ends any drag in progress.
+    var dragged by remember(state.queue) { mutableStateOf<Int?>(null) }
+    var dragY by remember(state.queue) { mutableFloatStateOf(0f) }
+    var rowHeight by remember { mutableIntStateOf(0) }
     LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.78f), state = list) {
         item {
             state.track?.let { current ->
@@ -415,14 +428,14 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                     supportingContent = { Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = { Cover(current.art, Modifier.size(48.dp), current.title) },
                     trailingContent = { PlayButton(state, model, false) },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).clip(tileShape),
                     colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerHigh)
                 )
             }
             if (state.earlier.isNotEmpty()) {
                 TextButton({ showEarlier = !showEarlier }, Modifier.padding(horizontal = 8.dp)) {
                     Glyph(R.drawable.ic_previous, null)
-                    Text(if (showEarlier) "Ocultar anteriores" else "Anteriores · ${state.earlier.size}",
+                    Text(if (showEarlier) "Ocultar anteriores" else "Anteriores (${state.earlier.size})",
                         Modifier.padding(start = 8.dp))
                 }
             }
@@ -446,7 +459,7 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                     TextButton({ confirm = true }) { Text("Limpar próximas") }
                 }
             }
-            if (state.shuffle) Text("Ordem aleatória · Desative o aleatório para mover faixas.",
+            if (state.shuffle) Text("Desative o aleatório para mover faixas.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             if (state.queue.size > 5 || query.isNotEmpty()) {
                 OutlinedTextField(query, { query = it }, singleLine = true,
@@ -458,7 +471,7 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
             else if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (matches.isEmpty()) Empty("Nenhum resultado na fila.")
             else if (query.isNotBlank()) Text(
-                if (matches.size == 1) "1 resultado" else "${matches.size} resultados",
+                counted(matches.size, "resultado", "resultados"),
                 Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium, color = colors.secondary
             )
@@ -471,19 +484,18 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                 leadingContent = { Cover(item.art, Modifier.size(40.dp), item.title) },
                 trailingContent = {
                     Box {
-                        val threshold = with(LocalDensity.current) { 64.dp.toPx() }
                         IconButton({ menu = true }, modifier = Modifier
                             .semantics { contentDescription = "Opções de ${item.title}" }
-                            .pointerInput(index, state.queue, canMove, threshold) {
+                            .pointerInput(index, state.queue, canMove) {
                                 if (!canMove) return@pointerInput
-                                var offset = 0f
                                 detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset = 0f },
-                                    onDrag = { change, amount -> change.consume(); offset += amount.y },
+                                    onDragStart = { dragged = index; dragY = 0f },
+                                    onDrag = { change, amount -> change.consume(); dragY += amount.y },
+                                    onDragCancel = { dragged = null },
                                     onDragEnd = {
-                                        var steps = (offset / threshold).toInt()
-                                        if (steps == 0 && kotlin.math.abs(offset) > threshold / 3) steps = if (offset > 0) 1 else -1
-                                        model.transport.move(state.queue, index, (index + steps).coerceIn(state.queue.indices))
+                                        val target = dropIndex(index, dragY, rowHeight, state.queue.lastIndex)
+                                        if (target == index) dragged = null
+                                        else model.transport.move(state.queue, index, target)
                                     }
                                 )
                             }) { Glyph(if (canMove) R.drawable.ic_queue else R.drawable.ic_more, null) }
@@ -498,7 +510,20 @@ private fun QueueSheet(state: PlayerState, model: MusicModel) {
                         }
                     }
                 },
-                modifier = Modifier.clickable { model.transport.skipTo(state.queue, index) }
+                modifier = Modifier.zIndex(if (dragged == index) 1f else 0f)
+                    .onSizeChanged { rowHeight = it.height }
+                    .graphicsLayer {
+                        val from = dragged ?: return@graphicsLayer
+                        val target = dropIndex(from, dragY, rowHeight, state.queue.lastIndex)
+                        translationY = when (index) {
+                            from -> dragY
+                            in (from + 1)..target -> -rowHeight.toFloat()
+                            in target until from -> rowHeight.toFloat()
+                            else -> 0f
+                        }
+                        shadowElevation = if (index == from) 6.dp.toPx() else 0f
+                    }
+                    .clickable { model.transport.skipTo(state.queue, index) }
             )
         }
     }
@@ -584,9 +609,9 @@ private fun LyricStage(state: PlayerState, model: MusicModel, close: () -> Unit)
         if(status.isNotEmpty()) Text(status,Modifier.padding(horizontal=22.dp).semantics { liveRegion=LiveRegionMode.Polite },
             color=c.primary,style=MaterialTheme.typography.labelMedium)
         AnimatedVisibility(adjust && lines.isNotEmpty()) {
-            Surface(Modifier.padding(horizontal=16.dp),shape=RoundedCornerShape(20.dp),color=c.surfaceContainerHigh) {
+            Surface(Modifier.padding(horizontal=16.dp),shape=tileShape,color=c.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text("Sincronia desta música · ${shift} ms",style=MaterialTheme.typography.labelLarge)
+                    Text("Sincronia desta música: ${shift} ms",style=MaterialTheme.typography.labelLarge)
                     fun change(ms:Int){
                         shift=ms.coerceIn(-10000,10000)
                         prefs.edit { putInt(delayKey,shift) }
@@ -604,13 +629,13 @@ private fun LyricStage(state: PlayerState, model: MusicModel, close: () -> Unit)
             val tail=maxHeight*.76f
             if(state.lyrics is Load.Failed) Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
                 Empty("Não foi possível consultar a letra desta música.")
-                Button({find=true}) {Text("Buscar outra letra")}
+                PinkButton({find=true}) {Text("Buscar outra letra")}
                 TextButton(model::retryLyrics) {Text("Tentar novamente")}
             } else LoadContent(state.lyrics,model::retryLyrics) { lyric ->
                 when {
                     lyric == null -> Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
                         Empty("Letra indisponível para esta gravação.")
-                        Button({find=true}) {Text("Buscar outra letra")}
+                        PinkButton({find=true}) {Text("Buscar outra letra")}
                         TextButton({import.launch(arrayOf("*/*"))}) {Text("Importar letra")}
                     }
                     lines.isEmpty() -> LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(24.dp)) {
@@ -638,7 +663,7 @@ private fun LyricStage(state: PlayerState, model: MusicModel, close: () -> Unit)
                     }
                 }
             }
-            if (!follow && lines.isNotEmpty()) Button({ follow=true },Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp)) {
+            if (!follow && lines.isNotEmpty()) PinkButton({ follow=true },Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp)) {
                 Text("Voltar ao verso atual")
             }
         }

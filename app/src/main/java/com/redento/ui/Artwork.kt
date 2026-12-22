@@ -26,7 +26,7 @@ internal fun artworkTone(url: String) = remember(url) { mutableStateOf(tones.get
 @Composable
 internal fun artworkSurface(tone: Color?): Color {
     val colors = MaterialTheme.colorScheme
-    val animated by animateColorAsState(lerp(colors.surface, tone ?: petal, if(tone==null) .37f else .86f),
+    val animated by animateColorAsState(if (tone == null) colors.surfaceContainerHigh else lerp(colors.surface, tone, .8f),
         animationSpec=tween(480),label="Cor da capa")
     return readableSurface(animated, colors.surface, colors.onSurface, colors.onSurfaceVariant)
 }

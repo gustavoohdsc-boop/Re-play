@@ -54,19 +54,20 @@ internal fun stories(stats: Statistics): List<Story> = buildList<Story> {
 }
 
 // One fixed layout for preview and sharing. No UI controls or personal account identifiers.
-internal class Poster(private val year: Int, private val story: Story) {
-    private val ink = 0xff091923.toInt()
-    private val cyan = 0xff5af2ec.toInt()
-    private val pink = 0xffff9aba.toInt()
-    private val accent = intArrayOf(pink, cyan, 0xffffc15d.toInt(), 0xffbaadff.toInt(), story.motion.tint.toInt())[story.style.ordinal]
-    private val alt = if (accent == pink) cyan else pink
+internal class Poster(private val year: Int, private val story: Story, private val headline: Typeface) {
+    private val plain = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val ink = 0xff171518.toInt()
+    private val sky = 0xff03bffc.toInt()
+    private val pink = 0xfffe96af.toInt()
+    private val accent = intArrayOf(pink, sky, 0xfffe9c07.toInt(), 0xff9ce4fb.toInt(), story.motion.tint.toInt())[story.style.ordinal]
+    private val alt = if (accent == pink) sky else pink
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private lateinit var canvas: Canvas
 
     private fun text(value: String, x: Float, y: Float, size: Float, max: Float,
                      color: Int = ink, bold: Boolean = true) {
         paint.color = color
-        paint.typeface = Typeface.create(if (bold) "sans-serif-black" else "sans-serif-medium", Typeface.NORMAL)
+        paint.typeface = if (bold) headline else plain
         paint.textSize = size
         val clean = value.replace('\n',' ').replace('\r',' ').trim()
         val measured = paint.measureText(clean)
@@ -81,7 +82,7 @@ internal class Poster(private val year: Int, private val story: Story) {
         paint.style = Paint.Style.STROKE
         for (i in 10..23) {
             paint.strokeWidth = if (i % 4 == 0) r * .009f else r * .004f
-            paint.color = if (i % 4 == 0) 0x665af2ec else 0x36ffffff
+            paint.color = if (i % 4 == 0) 0x6603bffc else 0x36ffffff
             canvas.drawCircle(x, y, r * i / 24, paint)
         }
         paint.style = Paint.Style.FILL
@@ -109,12 +110,8 @@ internal class Poster(private val year: Int, private val story: Story) {
     fun render(images: Map<String, Bitmap>): Bitmap {
         val bitmap = createBitmap(1080,1920,Bitmap.Config.ARGB_8888)
         canvas = Canvas(bitmap)
-        paint.shader = LinearGradient(0f, 0f, 1080f, 1690f,
-            intArrayOf(accent, accent, pink), floatArrayOf(0f,.52f,1f), Shader.TileMode.CLAMP)
+        paint.color = accent
         canvas.drawRect(0f,0f,1080f,1920f,paint)
-        paint.shader = null
-        paint.color = alt
-        canvas.drawCircle(1060f, -180f, 465f, paint)
         text("Re-play", 76f, 154f, 55f, 480f)
         text(year.toString(), 856f, 154f, 55f, 190f)
         paint.color = ink
@@ -182,16 +179,10 @@ internal class Poster(private val year: Int, private val story: Story) {
         }
         paint.color = ink
         canvas.drawRect(0f, 1690f, 1080f, 1920f, paint)
-        if (story.genre.isBlank()) text("RETROSPECTIVA", 76f, 1816f, 46f, 610f, accent)
+        if (story.genre.isBlank()) text("Retrospectiva", 76f, 1816f, 46f, 610f, accent)
         else {
-            text("RETROSPECTIVA", 76f, 1770f, 35f, 610f, pink)
+            text("Retrospectiva", 76f, 1770f, 35f, 610f, pink)
             text(story.genre, 76f, 1850f, 66f, 610f, story.motion.tint.toInt())
-        }
-        for (i in 0..11) {
-            val h = intArrayOf(12,29,49,20,37,17)[i%6].toFloat()
-            paint.color = if (i % 3 == 0) alt else accent
-            val x = 735f + 23*i
-            canvas.drawRoundRect(RectF(x,1796f-h,x+14,1796f+h),7f,7f,paint)
         }
         return bitmap
     }

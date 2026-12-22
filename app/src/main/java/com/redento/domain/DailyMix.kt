@@ -4,7 +4,7 @@ internal const val PODCAST_MIX = "daily-podcasts"
 internal const val MUSIC_MIX_TITLE = "Mix de músicas"
 
 internal fun podcastMixCard() = MusicCollection(PODCAST_MIX, Kind.PLAYLIST, "Mix de podcasts", "",
-    "Episódios dos seus programas e novas descobertas")
+    "Seus programas e novidades")
 
 // Favorites created by the old genre shelf used the label itself as the mix ID.
 internal fun isPodcastMix(source: String, id: String) =

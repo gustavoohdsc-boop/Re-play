@@ -66,7 +66,7 @@ internal fun SyncComparison(model: MusicModel) {
 
 @Composable
 internal fun OfflineSummary(ready: Int, total: Int, click: () -> Unit) {
-    Surface(onClick = click, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Surface(onClick = click, shape = tileShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().semantics { stateDescription = "$ready de $total faixas disponíveis offline" }) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -74,8 +74,8 @@ internal fun OfflineSummary(ready: Int, total: Int, click: () -> Unit) {
                 Text("Downloads e viagem", Modifier.weight(1f).padding(horizontal = 8.dp), fontWeight = FontWeight.Bold)
                 Text("$ready/$total", style = MaterialTheme.typography.labelLarge)
             }
-            LinearProgressIndicator(progress = { if (total == 0) 0f else ready.toFloat() / total },
-                modifier = Modifier.fillMaxWidth().height(4.dp))
+            if (ready > 0) LinearProgressIndicator(progress = { ready.toFloat() / total.coerceAtLeast(1) },
+                modifier = Modifier.fillMaxWidth().height(4.dp), drawStopIndicator = {})
         }
     }
 }
@@ -122,10 +122,10 @@ internal fun TripSheet(model: MusicModel, listId: String, tracks: List<Track>, d
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.84f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("Modo viagem", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Modo viagem", style = MaterialTheme.typography.headlineMedium)
                 Text("${inventory.ready.size} de ${tracks.size} faixas no aparelho")
                 Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(progress = { inventory.ready.size.toFloat() / tracks.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(progress = { inventory.ready.size.toFloat() / tracks.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
             }
             item {
                 Text(status ?: "Verificando o aparelho…", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -140,7 +140,7 @@ internal fun TripSheet(model: MusicModel, listId: String, tracks: List<Track>, d
                 }
             }
             item {
-                Button({ model.transport.startOffline(inventory.ready); dismiss() }, Modifier.fillMaxWidth(), enabled = inventory.ready.isNotEmpty()) {
+                PinkButton({ model.transport.startOffline(inventory.ready); dismiss() }, Modifier.fillMaxWidth(), enabled = inventory.ready.isNotEmpty()) {
                     Glyph(R.drawable.ic_play, null); Text("Tocar só as baixadas")
                 }
                 Text("Melhor áudio disponível na fonte para as novas faixas. As cópias salvas serão mantidas.",style=MaterialTheme.typography.bodySmall)
@@ -151,8 +151,8 @@ internal fun TripSheet(model: MusicModel, listId: String, tracks: List<Track>, d
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(missingTab, { missingTab = true }, { Text("Faltam · ${inventory.missing.size}") })
-                    FilterChip(!missingTab, { missingTab = false }, { Text("Baixadas · ${inventory.ready.size}") })
+                    FilterOption("Faltam ${inventory.missing.size}", missingTab) { missingTab = true }
+                    FilterOption("Baixadas ${inventory.ready.size}", !missingTab) { missingTab = false }
                 }
             }
             items(rows, key = Track::id) { song ->
